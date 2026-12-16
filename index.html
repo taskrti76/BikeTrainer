@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>ERG Trainer</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --tx:#e8eaf0; --mu:#8b92a3; --ac:#4f9dff; --ok:#3ecf8e; --bad:#ff5c5c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--tx); font:15px/1.4 system-ui, sans-serif; padding-bottom:70px; }
+  header { display:flex; gap:8px; padding:10px 12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0 auto 0 0; }
+  .chip { border:1px solid var(--line); background:var(--card); color:var(--tx); border-radius:99px; padding:6px 12px; font-size:13px; }
+  .chip .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--mu); margin-right:6px; }
+  .chip.on .dot { background:var(--ok); } .chip.connecting .dot { background:orange; }
+  nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:var(--card); border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+  nav button { flex:1; background:none; border:0; color:var(--mu); padding:14px 0; font-size:14px; }
+  nav button.act { color:var(--ac); font-weight:600; }
+  section { display:none; padding:0 12px; } section.act { display:block; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+  .lbl { color:var(--mu); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .big { font-size:44px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; }
+  .big small { font-size:16px; color:var(--mu); font-weight:400; }
+  .tgt { grid-column:span 2; text-align:center; } .tgt .big { font-size:64px; color:var(--ac); }
+  .info { margin:8px 0; color:var(--mu); font-size:14px; display:flex; justify-content:space-between; gap:8px; }
+  .info b { color:var(--tx); }
+  canvas { width:100%; display:block; background:var(--card); border-radius:12px; border:1px solid var(--line); }
+  .row { display:flex; gap:8px; margin:8px 0; }
+  .row > * { flex:1; }
+  button.b { background:var(--card); color:var(--tx); border:1px solid var(--line); border-radius:10px; padding:12px; font-size:15px; }
+  button.p { background:var(--ac); border-color:var(--ac); color:#fff; font-weight:600; }
+  button.d { color:var(--bad); }
+  input, textarea { width:100%; background:var(--card); color:var(--tx); border:1px solid var(--line); border-radius:10px; padding:10px; font:inherit; }
+  textarea { font-family:ui-monospace, monospace; min-height:160px; }
+  .wk { display:flex; align-items:center; gap:8px; padding:10px 0; border-bottom:1px solid var(--line); }
+  .wk .n { flex:1; } .wk .n div { color:var(--mu); font-size:13px; }
+  .wk button { padding:8px 10px; }
+  .err { color:var(--bad); font-size:13px; min-height:18px; }
+  .help { color:var(--mu); font-size:13px; } .help code { color:var(--tx); }
+  #banner { display:none; background:#5a1e1e; padding:10px 12px; font-size:14px; }
+  h2 { font-size:15px; margin:16px 0 8px; }
+</style>
+</head>
+<body>
+<div id="banner">Web Bluetooth not available. Open in Chrome on Android over https.</div>
+<header>
+  <h1>ERG Trainer</h1>
+  <button class="chip" id="chipTrainer"><span class="dot"></span><span>Trainer</span></button>
+  <button class="chip" id="chipHR"><span class="dot"></span><span>HR</span></button>
+</header>
+
+<section id="ride" class="act">
+  <div class="grid">
+    <div class="card tgt"><div class="lbl">Target</div><div class="big" id="vTarget">--<small> W</small></div></div>
+    <div class="card"><div class="lbl">Power</div><div class="big" id="vPower">--<small> W</small></div></div>
+    <div class="card"><div class="lbl">Cadence <span id="vCadT"></span></div><div class="big" id="vCad">--<small> rpm</small></div></div>
+    <div class="card"><div class="lbl">Heart rate</div><div class="big" id="vHR">--<small> bpm</small></div></div>
+    <div class="card"><div class="lbl">Segment left</div><div class="big" id="vSeg">--</div></div>
+  </div>
+  <div class="info"><span id="vName">Free ride</span><span><b id="vEl">0:00</b> / <span id="vTot">--</span></span></div>
+  <div class="info"><span id="vNext"></span></div>
+  <canvas id="cvRide" height="150"></canvas>
+  <div class="row">
+    <button class="b p" id="btnStart">Start</button>
+    <button class="b" id="btnSkip">Skip ⏭</button>
+    <button class="b d" id="btnStop">Stop</button>
+  </div>
+  <div class="row" id="rowInt">
+    <button class="b" id="btnIntDn">−5%</button>
+    <button class="b" id="vInt" disabled>100%</button>
+    <button class="b" id="btnIntUp">+5%</button>
+  </div>
+  <div class="row" id="rowMan">
+    <button class="b" id="btnManDn10">−10 W</button>
+    <button class="b" id="btnManDn">−5</button>
+    <button class="b" id="btnManUp">+5</button>
+    <button class="b" id="btnManUp10">+10 W</button>
+  </div>
+</section>
+
+<section id="workouts">
+  <div class="row">
+    <button class="b" id="btnFree">Free ride (manual W)</button>
+    <button class="b" id="btnNew">+ New</button>
+    <button class="b" id="btnImport">Import .zwo</button>
+  </div>
+  <input type="file" id="fileZwo" accept=".zwo,.xml" hidden multiple>
+  <div id="wkList"></div>
+
+  <div id="editor" hidden>
+    <h2 id="edTitle">Edit workout</h2>
+    <input id="edName" placeholder="Name">
+    <div style="height:8px"></div>
+    <textarea id="edText" spellcheck="false"></textarea>
+    <div class="err" id="edErr"></div>
+    <div class="info" id="edStats"></div>
+    <canvas id="cvEd" height="110"></canvas>
+    <div class="row">
+      <button class="b p" id="edSave">Save</button>
+      <button class="b" id="edRide">Save &amp; ride</button>
+      <button class="b" id="edCancel">Cancel</button>
+    </div>
+    <div class="help">
+      One segment per line: <code>duration power [@cadence]</code><br>
+      <code>10m 150</code> steady 150 W · <code>20m 90%</code> % of FTP<br>
+      <code>5m 100-250</code> ramp · <code>30s 300 @100</code> cadence target<br>
+      <code>5x(1m 120%; 1m 50%)</code> repeats, can nest · <code># comment</code><br>
+      Durations: <code>1h</code> <code>10m</code> <code>45s</code> <code>1m30s</code>
+    </div>
+  </div>
+</section>
+
+<section id="settings">
+  <h2>FTP</h2>
+  <div class="row"><input id="inFtp" type="number" inputmode="numeric" min="50" max="600"><button class="b" id="btnFtp">Save</button></div>
+  <h2>Last ride</h2>
+  <div class="info" id="lastInfo">None</div>
+  <div class="row"><button class="b" id="btnTcx">Export TCX</button></div>
+  <div class="help">
+    <p><b>Garmin:</b> best is to record on the watch itself: start Indoor Bike on the Fenix, pair the Kickr as power sensor over ANT+. The watch saves HR, power and cadence and syncs to Garmin Connect. Then you don't need TCX (importing it as well would duplicate the ride).</p>
+    <p><b>HR in this app:</b> Fenix → hold UP → Watch Sensors → Wrist Heart Rate → Broadcast Heart Rate (or set it to broadcast automatically in the Indoor Bike activity), then tap the HR chip.</p>
+    <p>Close Zwift / Wahoo app before connecting. Only one app can control the trainer.</p>
+  </div>
+</section>
+
+<nav>
+  <button data-tab="ride" class="act">Ride</button>
+  <button data-tab="workouts">Workouts</button>
+  <button data-tab="settings">Settings</button>
+</nav>
+
+<script src="workout.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
