@@ -24,6 +24,8 @@ let workouts = store.get('workouts', null) || PRESETS.slice();
 const saveWorkouts = () => store.set('workouts', workouts);
 
 const live = { power: null, cad: null, hr: null, dataAt: 0, hrAt: 0 };
+// soft start: hold light load until start cadence, then ramp to target
+let SOFT = Object.assign({ on: true, cad: 70, rate: 20, floor: 40, steps: true }, store.get('soft', {}));
 const T = { dev: null, cp: null, ok: false, lastSent: null, lastSendAt: 0, q: Promise.resolve(), manualOff: false };
 const H = { dev: null, manualOff: false };
 const R = {
@@ -159,6 +161,33 @@ function targetNow() {
   return Math.max(0, Math.round((s.p0 + (s.p1 - s.p0) * f) * R.intensity / 100));
 }
 
+// returns watts actually sent to trainer; sets R.softMsg for display
+function softTarget(raw, dt) {
+  R.softMsg = '';
+  if (!SOFT.on) { R.eff = raw; R.spun = true; return raw; }
+  const cad = fresh(live.cad, live.dataAt), pw = fresh(live.power, live.dataAt);
+  // without cadence data fall back to power: pedalling = power > 30 W
+  const fastEnough = cad != null ? cad >= SOFT.cad : (pw != null && pw > 30);
+  const stopped = cad != null ? cad < SOFT.cad / 2 : (pw == null || pw < 10);
+  const low = Math.min(raw, Math.round(raw * SOFT.floor / 100));
+  if (stopped) R.spun = false;
+  if (!R.spun && fastEnough) R.spun = true;
+  if (!R.spun) {
+    R.eff = low;
+    R.softMsg = `Spin up to ${SOFT.cad} rpm`;
+    return low;
+  }
+  if (raw <= R.eff) { R.eff = raw; R.ramping = false; }
+  else if (R.ramping || SOFT.steps) {
+    R.ramping = true;
+    R.eff = Math.min(raw, Math.max(R.eff, low) + SOFT.rate * dt);
+    if (R.eff >= raw) R.ramping = false;
+  } else R.eff = raw;
+  if (R.eff < raw) R.softMsg = `Ramping → ${Math.round(R.eff)} W`;
+  return Math.round(R.eff);
+}
+const resetSoft = () => { R.eff = 0; R.spun = false; R.ramping = true; };
+
 function loadWorkout(w) {
   if (R.running && !confirm('Ride in progress. Replace it?')) return false;
   if (R.running) finish(false);
@@ -184,13 +213,13 @@ function start() {
     return;
   }
   if (R.running && R.paused) {                // resume
-    R.paused = false; T.lastSent = null;
+    R.paused = false; T.lastSent = null; resetSoft();
     if (T.ok) cpWrite([0x07]).catch(() => {});
     return;
   }
   if (!T.ok && !confirm('Trainer not connected. Start anyway?')) return;
   R.t = 0; R.samples = []; R.running = true; R.paused = false;
-  R.startedAt = Date.now(); T.lastSent = null;
+  R.startedAt = Date.now(); T.lastSent = null; resetSoft();
   if (T.ok) cpWrite([0x07]).catch(() => {});
   keepAwake();
 }
@@ -229,12 +258,14 @@ function tick() {
     }
     if (R.wk && R.t >= R.wk.total) finish(false);
   }
-  const tgt = targetNow();
+  const raw = targetNow();
+  const tgt = R.running && !R.paused ? softTarget(raw, dt) : raw;
+  if (!R.running || R.paused) R.softMsg = '';
   if (T.ok && R.running && !R.paused && tgt !== T.lastSent && now - T.lastSendAt >= 1000) {
     T.lastSent = tgt; T.lastSendAt = now;
     setPower(tgt).catch(e => console.warn(e));
   }
-  render(tgt);
+  render(raw);
 }
 
 // ---------- chart ----------
@@ -302,6 +333,7 @@ function setBig(id, v, unit) { $(id).innerHTML = (v == null ? '--' : Math.round(
 let lastChart = 0;
 function render(tgt) {
   setBig('#vTarget', tgt, 'W');
+  $('#vSoft').textContent = R.softMsg || '';
   setBig('#vPower', fresh(live.power, live.dataAt), 'W');
   setBig('#vCad', fresh(live.cad, live.dataAt), 'rpm');
   setBig('#vHR', fresh(live.hr, live.hrAt), 'bpm');
@@ -473,6 +505,17 @@ $('#btnFtp').onclick = () => {
   alert('FTP saved: ' + ftp + ' W' + (R.running ? ' (applies to next ride)' : ''));
 };
 $('#btnTcx').onclick = exportTCX;
+
+$('#sOn').checked = SOFT.on; $('#sSteps').checked = SOFT.steps;
+$('#sCad').value = SOFT.cad; $('#sRate').value = SOFT.rate; $('#sFloor').value = SOFT.floor;
+$('#btnSoft').onclick = () => {
+  const cad = +$('#sCad').value, rate = +$('#sRate').value, floor = +$('#sFloor').value;
+  if (!(cad >= 30 && cad <= 120) || !(rate >= 1 && rate <= 200) || !(floor >= 0 && floor <= 100))
+    return alert('Cadence 30–120, ramp 1–200 W/s, start load 0–100 %');
+  SOFT = { on: $('#sOn').checked, steps: $('#sSteps').checked, cad, rate, floor };
+  store.set('soft', SOFT);
+  alert('Soft start saved');
+};
 
 window.addEventListener('beforeunload', e => { if (R.running) { e.preventDefault(); e.returnValue = ''; } });
 

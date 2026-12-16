@@ -43,6 +43,9 @@
   .help { color:var(--mu); font-size:13px; } .help code { color:var(--tx); }
   #banner { display:none; background:#5a1e1e; padding:10px 12px; font-size:14px; }
   h2 { font-size:15px; margin:16px 0 8px; }
+  .soft { color:orange; font-size:15px; min-height:20px; font-weight:600; }
+  .set { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:6px 0; }
+  .set input[type=number] { width:90px; } .set input[type=checkbox] { width:22px; height:22px; }
 </style>
 </head>
 <body>
@@ -55,7 +58,7 @@
 
 <section id="ride" class="act">
   <div class="grid">
-    <div class="card tgt"><div class="lbl">Target</div><div class="big" id="vTarget">--<small> W</small></div></div>
+    <div class="card tgt"><div class="lbl">Target</div><div class="big" id="vTarget">--<small> W</small></div><div class="soft" id="vSoft"></div></div>
     <div class="card"><div class="lbl">Power</div><div class="big" id="vPower">--<small> W</small></div></div>
     <div class="card"><div class="lbl">Cadence <span id="vCadT"></span></div><div class="big" id="vCad">--<small> rpm</small></div></div>
     <div class="card"><div class="lbl">Heart rate</div><div class="big" id="vHR">--<small> bpm</small></div></div>
@@ -117,6 +120,14 @@
 <section id="settings">
   <h2>FTP</h2>
   <div class="row"><input id="inFtp" type="number" inputmode="numeric" min="50" max="600"><button class="b" id="btnFtp">Save</button></div>
+  <h2>Soft start ("auto gearbox")</h2>
+  <label class="set">Enabled <input type="checkbox" id="sOn"></label>
+  <label class="set">Start cadence (rpm) <input type="number" id="sCad" inputmode="numeric"></label>
+  <label class="set">Start load (% of target) <input type="number" id="sFloor" inputmode="numeric"></label>
+  <label class="set">Ramp speed (W/s) <input type="number" id="sRate" inputmode="numeric"></label>
+  <label class="set">Also ramp interval jumps <input type="checkbox" id="sSteps"></label>
+  <div class="row"><button class="b" id="btnSoft">Save soft start</button></div>
+  <div class="help">Light load until you reach start cadence, then watts climb at ramp speed. Nearly stopping (below half the start cadence) drops back to light load.</div>
   <h2>Last ride</h2>
   <div class="info" id="lastInfo">None</div>
   <div class="row"><button class="b" id="btnTcx">Export TCX</button></div>
