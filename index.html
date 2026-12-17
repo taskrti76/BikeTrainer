@@ -3,91 +3,138 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0d0f14">
+<meta name="theme-color" content="#0A0C10">
 <title>ERG Trainer</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@600;700;800&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg:#0d0f14; --card:#161a22; --card2:#1c212b; --line:#272d39; --tx:#eceef3; --mu:#8a92a4;
-    --ac:#4f9dff; --ok:#3ecf8e; --bad:#ff5c5c; --warn:#f5a524; --r:14px;
+    --bg:#0A0C10; --card:#12151C; --card2:#181C25; --line:#1E2330; --line2:#232937; --tx:#EEF1F6; --mu:#8B93A5; --mu2:#A9B1C2;
+    --erg:#3DB8FF; --gear:#B8F03C; --ac:var(--erg); --acInk:#06121C; --acSoft:#0F2333; --acLine:#1F3346; --heroTop:#121A24;
+    --ok:#34D399; --bad:#FF7A7A; --warn:#F5A524; --r:18px;
   }
+  body.gears { --ac:var(--gear); --acInk:#11180A; --acSoft:#1C2812; --acLine:#33461C; --heroTop:#161D10; }
   * { box-sizing:border-box; }
   html, body { margin:0; background:var(--bg); color:var(--tx); }
-  body { font:15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding-bottom:calc(64px + env(safe-area-inset-bottom)); }
-  button { font:inherit; cursor:pointer; }
+  body { font:15px/1.4 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding-bottom:calc(62px + env(safe-area-inset-bottom)); }
+  button { font:inherit; cursor:pointer; color:inherit; }
   button:disabled { cursor:default; }
   input, textarea { font:inherit; }
-  .wrap { max-width:2400px; margin:0 auto; padding:0 clamp(10px, 2vw, 36px); }
+  .num { font-family:'Inter Tight', Inter, system-ui, sans-serif; font-variant-numeric:tabular-nums; font-feature-settings:"tnum"; }
+  .wrap { max-width:2400px; margin:0 auto; padding:0 clamp(12px, 2vw, 32px); }
 
   /* header */
   header { position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--line); }
-  header .wrap { display:flex; align-items:center; gap:8px; padding-top:10px; padding-bottom:10px; flex-wrap:wrap; }
-  .brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:17px; margin-right:auto; }
-  .brand img { width:26px; height:26px; border-radius:7px; }
-  .chips { display:flex; gap:6px; flex-wrap:wrap; }
-  .chip { border:1px solid var(--line); background:var(--card); color:var(--tx); border-radius:99px; padding:6px 12px; font-size:13px; white-space:nowrap; }
-  .chip:hover { border-color:#3a4252; }
-  .chip .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--mu); margin-right:6px; vertical-align:1px; }
-  .chip.on .dot { background:var(--ok); box-shadow:0 0 6px var(--ok); } .chip.connecting .dot { background:var(--warn); }
+  header .wrap { display:flex; align-items:center; gap:10px; min-height:58px; flex-wrap:wrap; padding-top:6px; padding-bottom:6px; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:17px; letter-spacing:-.01em; }
+  .brand svg rect { fill:var(--ac); }
+  .brand span { display:none; }
+  .mtog { display:flex; background:var(--card); border:1px solid var(--line2); border-radius:11px; padding:3px; }
+  .mtog button { border:0; border-radius:8px; padding:6px 13px; background:none; color:var(--mu); font-weight:600; font-size:13px; }
+  .mtog button.on[data-m=erg] { background:var(--erg); color:#06121C; font-weight:700; }
+  .mtog button.on[data-m=gears] { background:var(--gear); color:#11180A; font-weight:700; }
+  .chips { display:flex; gap:6px; margin-left:auto; }
+  .chip { display:flex; align-items:center; gap:7px; height:32px; border:1px solid var(--line2); background:var(--card); border-radius:99px; padding:0 11px; font-size:12px; white-space:nowrap; }
+  .chip .dot { width:8px; height:8px; border-radius:50%; background:#4B5262; }
+  .chip.on .dot { background:var(--ok); box-shadow:0 0 8px var(--ok); } .chip.connecting .dot { background:var(--warn); }
+  .chip .lab { max-width:96px; overflow:hidden; text-overflow:ellipsis; display:none; }
+  .chip .ic { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 
-  /* nav: bottom bar on phone, tabs in header on desktop */
-  nav { position:fixed; bottom:0; left:0; right:0; z-index:6; display:flex; background:var(--card); border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
-  nav button { flex:1; background:none; border:0; color:var(--mu); padding:14px 0; font-size:14px; }
-  nav button.act { color:var(--ac); font-weight:600; }
+  nav { position:fixed; bottom:0; left:0; right:0; z-index:6; display:flex; background:#0E1116; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+  nav button { flex:1; background:none; border:0; color:var(--mu); padding:16px 0; font-size:14px; }
+  nav button.act { color:var(--ac); font-weight:700; }
 
   #banner { display:none; background:#5a1e1e; padding:10px 14px; font-size:14px; }
   section { display:none; padding-top:12px; } section.act { display:block; }
-  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--mu); margin:18px 0 8px; font-weight:600; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.1em; color:var(--mu); margin:18px 0 8px; font-weight:600; }
   h2:first-child { margin-top:4px; }
 
-  /* tiles */
-  .tiles { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-  .tile { background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:10px 12px; min-width:0; position:relative; overflow:hidden; }
-  .lbl { color:var(--mu); font-size:12px; text-transform:uppercase; letter-spacing:.05em; display:flex; justify-content:space-between; gap:6px; }
-  .big { font-size:44px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.05; white-space:nowrap; }
-  .big small { font-size:15px; color:var(--mu); font-weight:500; }
-  .sub { color:var(--mu); font-size:13px; font-variant-numeric:tabular-nums; min-height:18px; }
-  .tgt { grid-column:span 2; text-align:center; }
-  .tgt .big { font-size:68px; color:var(--ac); }
-  .tgt .lbl { justify-content:center; }
-  .soft { color:var(--warn); font-size:15px; min-height:20px; font-weight:600; }
-  .soft.info2 { color:var(--mu); font-weight:500; }
-  .modebar { margin-bottom:8px; }
-  .modebar .segc { max-width:520px; }
-  .modebar .segc button { padding:9px 6px; font-size:14px; }
-  .gearmode .big { color:var(--ok); }
-  #ride.act { display:flex; flex-direction:column; min-height:calc(100dvh - var(--hh, 60px) - 64px - env(safe-area-inset-bottom) - 12px); }
-  .chartbox { position:relative; flex:1 1 auto; min-height:170px; }
-  .chartbox canvas { position:absolute; inset:0; width:100%; height:100%; }
-  .clr { position:absolute; top:8px; right:8px; background:var(--card2); color:var(--mu); border:1px solid var(--line); border-radius:8px; padding:5px 10px; font-size:12px; }
+  /* ride */
+  #ride.act { display:flex; flex-direction:column; gap:10px; min-height:calc(100dvh - var(--hh, 58px) - 62px - env(safe-area-inset-bottom) - 14px); padding-bottom:6px; }
+  .top { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:12px 14px; min-width:0; display:flex; flex-direction:column; }
+  .lbl { font-size:11px; letter-spacing:.1em; color:var(--mu); font-weight:600; text-transform:uppercase; display:flex; justify-content:space-between; gap:6px; }
+  .val { font-size:36px; font-weight:700; letter-spacing:-.03em; line-height:1.1; white-space:nowrap; }
+  .val small { font-size:14px; color:var(--mu); font-weight:500; letter-spacing:0; font-family:Inter, sans-serif; }
+  .sub { font-size:12px; color:var(--mu2); min-height:17px; }
+  .hero { grid-column:span 2; background:linear-gradient(180deg, var(--heroTop), var(--card)); border-color:var(--acLine); padding:14px 18px; }
+  .badge { font-size:11px; color:var(--ac); background:var(--acSoft); border-radius:99px; padding:3px 9px; font-weight:600; letter-spacing:0; text-transform:none; }
+  .heroval { display:flex; align-items:baseline; justify-content:center; gap:6px; }
+  .heroval .n { font-size:96px; font-weight:800; line-height:1; letter-spacing:-.04em; color:var(--ac); }
+  .heroval .u { font-size:22px; color:var(--mu); font-weight:600; }
+  .herosub { text-align:center; color:var(--mu2); font-size:13px; }
+  .soft { text-align:center; color:var(--warn); font-weight:600; font-size:14px; min-height:20px; }
+  .dev { margin-top:10px; }
+  .devt { display:flex; justify-content:space-between; font-size:12px; color:var(--mu); margin-bottom:7px; } .devt b { color:var(--tx); }
+  .devbar { position:relative; height:8px; border-radius:99px; background:linear-gradient(90deg,#3B1C1C,#1B2A22 35%,#1E3A2B 50%,#1B2A22 65%,#3B1C1C); }
+  .devbar::before { content:""; position:absolute; left:50%; top:-3px; width:2px; height:14px; background:#5A6478; }
+  .knob { position:absolute; left:50%; top:-4px; width:16px; height:16px; margin-left:-8px; border-radius:50%; background:var(--tx); border:3px solid var(--bg); transition:left .4s; }
+  .gearrow { display:flex; align-items:flex-end; gap:16px; justify-content:center; }
+  .ladder { display:flex; align-items:flex-end; gap:3px; height:70px; flex:1; max-width:260px; margin-bottom:10px; }
+  .ladder div { flex:1; border-radius:3px; background:var(--line2); }
+  .ladder div.lo { background:#4A5A2E; } .ladder div.cur { background:var(--gear); }
+  .minis { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; margin-top:10px; }
+  .mini { background:#0E1218; border-radius:12px; padding:8px 10px; }
+  .mini .l { font-size:10px; color:var(--mu); letter-spacing:.08em; text-transform:uppercase; }
+  .mini .v { font-size:20px; font-weight:700; } .mini .v small { font-size:12px; color:var(--mu); font-weight:500; }
+  .spark { width:100%; height:26px; margin-top:auto; display:block; }
+  .meter { height:6px; border-radius:99px; background:var(--line2); margin-top:auto; overflow:hidden; } .meter div { height:100%; width:0; background:var(--ok); border-radius:99px; transition:width .4s; }
+  .zones { display:flex; gap:4px; margin-top:auto; } .zones div { flex:1; height:6px; border-radius:3px; opacity:.22; } .zones div.on { opacity:1; }
+  .steptile { flex-direction:row; align-items:center; gap:12px; }
+  .ring { flex:none; width:58px; height:58px; }
+  .ring circle { fill:none; stroke-width:10; } .ring .bg { stroke:var(--line2); } .ring .fg { stroke-linecap:round; transition:stroke-dashoffset .4s; }
+  .stepk { font-size:11px; letter-spacing:.08em; font-weight:700; text-transform:uppercase; }
+
+  .strip { display:flex; flex-direction:column; gap:6px; }
+  .striprow { display:flex; align-items:center; gap:12px; font-size:13px; flex-wrap:wrap; }
+  .striprow .nm { font-weight:700; font-size:14px; }
+  .striprow .nx { color:var(--mu); }
+  .striprow .tm { margin-left:auto; font-weight:700; font-size:15px; } .striprow .tm span { color:#6B7385; font-weight:500; }
+  .segs { display:flex; gap:2px; height:10px; } .segs div { flex-basis:0; border-radius:3px; background:var(--line2); position:relative; overflow:hidden; min-width:2px; }
+  .segs div i { position:absolute; left:0; top:0; bottom:0; width:0; }
+  .segs.free { display:none; }
+
+  .chartbox { position:relative; flex:1 1 auto; min-height:150px; background:var(--card); border:1px solid var(--line); border-radius:var(--r); overflow:hidden; }
+  .chartbox canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  .legend { position:absolute; left:14px; top:10px; display:flex; gap:12px; font-size:11px; color:var(--mu); pointer-events:none; }
+  .legend span { display:flex; align-items:center; gap:5px; } .legend i { display:inline-block; width:14px; height:2px; }
+  .clr { position:absolute; right:10px; top:8px; display:flex; align-items:center; gap:6px; background:var(--card2); border:1px solid #2A3141; color:var(--mu2); border-radius:9px; padding:5px 10px; font-size:12px; }
   .clr:hover { color:var(--tx); }
-  .bar { position:absolute; left:0; bottom:0; height:4px; background:var(--ac); width:0; transition:width .25s linear; }
 
-  .info { margin:10px 0 6px; color:var(--mu); font-size:14px; display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; }
-  .info b { color:var(--tx); }
-  .prog { height:6px; background:var(--card2); border-radius:99px; overflow:hidden; margin:4px 0 10px; }
-  .prog div { height:100%; width:0; background:linear-gradient(90deg, var(--ac), #7cb7ff); transition:width .25s linear; }
-  canvas { width:100%; display:block; background:var(--card); border-radius:var(--r); border:1px solid var(--line); }
+  .dock { display:flex; flex-wrap:wrap; gap:8px; align-items:stretch; }
+  .btn { height:52px; border-radius:14px; background:var(--card); border:1px solid var(--line2); font-weight:600; font-size:15px; padding:0 16px; }
+  .btn:hover:not(:disabled) { background:var(--card2); }
+  .btn.go { flex:2 1 160px; display:flex; align-items:center; justify-content:center; gap:9px; background:var(--ac); border:0; color:var(--acInk); font-weight:700; font-size:17px; }
+  .btn.go:hover { background:var(--ac); filter:brightness(1.08); }
+  .btn.skp { flex:1 1 90px; } .btn.stp { flex:1 1 80px; color:var(--bad); border-color:#3A2226; }
+  .stepper { flex:1 1 100%; display:flex; align-items:center; background:var(--card); border:1px solid var(--line2); border-radius:14px; height:52px; }
+  .stepper button { height:100%; width:64px; background:none; border:0; font-size:22px; flex:none; }
+  .stepper button:hover { background:var(--card2); }
+  .stepper .mid { flex:1; text-align:center; line-height:1.1; } .stepper .mid .l { font-size:10px; color:var(--mu); letter-spacing:.08em; text-transform:uppercase; }
+  .stepper .mid .v { font-size:19px; font-weight:700; }
+  .stepper .sep { width:1px; align-self:stretch; background:var(--line2); }
+  .gearst .v { color:var(--gear); }
+  .hints { color:#6B7385; font-size:12px; text-align:center; } .hints .k { display:none; }
 
-  /* buttons */
-  .row { display:flex; gap:8px; margin:8px 0; }
-  .row > * { flex:1; }
-  .b { background:var(--card); color:var(--tx); border:1px solid var(--line); border-radius:11px; padding:12px; font-size:15px; }
+  /* shared */
+  .row { display:flex; gap:8px; margin:8px 0; } .row > * { flex:1; }
+  .b { background:var(--card); color:var(--tx); border:1px solid var(--line2); border-radius:12px; padding:12px; font-size:15px; }
   .b:hover:not(:disabled) { background:var(--card2); }
-  .b.p { background:var(--ac); border-color:var(--ac); color:#fff; font-weight:600; }
+  .b.p { background:var(--ac); border-color:var(--ac); color:var(--acInk); font-weight:700; }
   .b.p:hover { filter:brightness(1.08); background:var(--ac); }
   .b.d { color:var(--bad); }
-  .b.lg { padding:16px; font-size:17px; }
-  kbd { font:11px ui-monospace, monospace; border:1px solid var(--line); border-bottom-width:2px; border-radius:5px; padding:1px 5px; color:var(--mu); }
-  .mode { color:var(--mu); font-size:13px; text-align:center; margin:4px 0; }
-  .keys { color:var(--mu); font-size:12px; text-align:center; margin:6px 0; display:none; }
-
-  input, textarea { width:100%; background:var(--card); color:var(--tx); border:1px solid var(--line); border-radius:10px; padding:10px; }
+  input, textarea { width:100%; background:var(--card); color:var(--tx); border:1px solid var(--line2); border-radius:10px; padding:10px; }
   input:focus { outline:2px solid var(--ac); outline-offset:-1px; }
   .err { color:var(--bad); font-size:13px; }
   .help { color:var(--mu); font-size:13px; } .help p { margin:6px 0; } .help code { color:var(--tx); }
-
+  .info { margin:10px 0 6px; color:var(--mu); font-size:14px; display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; } .info b { color:var(--tx); }
+  canvas { display:block; }
+  #cvEd { width:100%; background:var(--card); border-radius:14px; border:1px solid var(--line); }
+  #toast { position:fixed; top:40%; left:50%; transform:translate(-50%,-50%); background:var(--ac); color:var(--acInk); font-family:'Inter Tight', Inter, sans-serif;
+    font-size:34px; font-weight:800; padding:14px 28px; border-radius:18px; opacity:0; transition:opacity .25s; pointer-events:none; z-index:9; box-shadow:0 10px 40px rgba(0,0,0,.5); }
+  .empty { color:var(--mu); text-align:center; padding:40px 10px; border:1px dashed var(--line2); border-radius:var(--r); }
   /* workout list */
   .wk { display:grid; grid-template-columns:1fr auto auto auto; grid-template-areas:"n n n n" "c r e d"; align-items:center; gap:6px 8px;
     padding:10px 12px; background:var(--card); border:1px solid var(--line); border-radius:12px; margin:6px 0; }
@@ -134,43 +181,45 @@
   .done { padding:9px; }
   .empty { color:var(--mu); text-align:center; padding:40px 10px; border:1px dashed var(--line); border-radius:var(--r); }
 
-  #toast { position:fixed; top:40%; left:50%; transform:translate(-50%,-50%); background:rgba(79,157,255,.95); color:#fff;
-    font-size:32px; font-weight:700; padding:14px 26px; border-radius:16px; opacity:0; transition:opacity .25s; pointer-events:none; z-index:9; }
-
+  #editorEmpty { display:none; }
+  @media (min-width: 560px) { .brand span { display:inline; } }
+  @media (min-width: 700px) { .chip .lab { display:inline; } }
+  @media (max-width: 899px) { #workouts.editing #wkHome { display:none; } }
   /* -------- desktop -------- */
   @media (min-width: 900px) {
-    body { padding-bottom:20px; }
-    nav { position:static; order:2; background:none; border:0; padding:0; flex:none; gap:4px; margin-right:auto; }
+    body { padding-bottom:0; }
+    nav { position:static; background:none; border:0; padding:0; gap:4px; margin-left:18px; }
     nav button { flex:none; padding:8px 14px; border-radius:9px; }
     nav button:hover { background:var(--card); color:var(--tx); }
-    nav button.act { background:var(--card2); }
-    .brand { margin-right:16px; order:1; }
-    .chips { order:3; }
-    #ride.act { min-height:calc(100dvh - var(--hh, 60px) - 16px); padding-bottom:8px; }
-    .tiles { grid-template-columns:1.5fr 1fr 1fr 1fr 1fr; gap:clamp(8px, 0.8vw, 18px); }
-    .tile { padding:clamp(10px, 1.2vh, 22px) clamp(12px, 1vw, 24px); }
-    .tgt { grid-column:auto; text-align:left; } .tgt .lbl { justify-content:space-between; }
-    /* scale with window: width and height both matter */
-    .big { font-size:clamp(40px, min(3.6vw, 7vh), 130px); }
-    .tgt .big { font-size:clamp(56px, min(5.4vw, 10vh), 190px); }
-    .big small { font-size:clamp(14px, 1.1vw, 26px); }
-    .lbl, .sub { font-size:clamp(12px, 0.85vw, 18px); }
-    .soft { font-size:clamp(14px, 1vw, 22px); }
-    .b.lg { padding:clamp(12px, 1.6vh, 22px); font-size:clamp(16px, 1.1vw, 22px); }
+    nav button.act { background:var(--card2); color:var(--tx); }
+    .chips { margin-left:12px; } .mtog { margin-left:auto; }
+    .chip { height:34px; padding:0 13px; font-size:13px; } .chip .lab { max-width:160px; }
+    #ride.act { min-height:calc(100dvh - var(--hh, 58px) - 14px); gap:12px; padding-bottom:16px; }
+    .top { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr); grid-template-rows:auto auto; gap:clamp(10px, .9vw, 16px); }
+    .hero { grid-column:auto; grid-row:span 2; padding:clamp(16px, 1.6vw, 28px); }
+    .card { padding:clamp(12px, 1.1vw, 20px) clamp(14px, 1.2vw, 22px); }
+    .heroval { justify-content:flex-start; }
+    .heroval .n { font-size:clamp(96px, min(9vw, 15vh), 230px); }
+    .heroval .u { font-size:clamp(22px, 1.8vw, 36px); }
+    .herosub, .soft { text-align:left; } .herosub { font-size:clamp(14px, 1vw, 18px); }
+    .gearrow { justify-content:flex-start; } .ladder { height:clamp(70px, 9vh, 120px); max-width:none; }
+    .dev { margin-top:auto; padding-top:14px; }
+    .val { font-size:clamp(40px, min(3.8vw, 7vh), 96px); }
+    .val small { font-size:clamp(14px, 1.1vw, 22px); }
+    .lbl { font-size:clamp(11px, .8vw, 14px); } .sub { font-size:clamp(12px, .9vw, 16px); }
+    .ring { width:clamp(70px, 6vw, 120px); height:clamp(70px, 6vw, 120px); }
+    .minis .v { font-size:clamp(20px, 1.6vw, 30px); }
     .chartbox { min-height:200px; }
-    .ctrl { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:10px; }
-    .ctrl .row { margin:0; }
-    .keys { display:block; }
+    .dock { flex-wrap:nowrap; gap:10px; }
+    .btn { height:clamp(52px, 6vh, 72px); font-size:clamp(15px, 1vw, 19px); }
+    .btn.go { flex:0 0 clamp(170px, 15vw, 280px); } .btn.skp { flex:0 0 130px; } .btn.stp { flex:0 0 110px; }
+    .stepper { flex:0 1 auto; height:clamp(52px, 6vh, 72px); }
+    .stepper .mid { padding:0 14px; min-width:96px; }
+    .hints { margin-left:auto; align-self:center; text-align:right; } .hints .k { display:inline; }
     #workouts.act { display:grid; grid-template-columns:minmax(300px, 380px) 1fr; gap:20px; align-items:start; }
     #workouts:not(.editing) #editorEmpty { display:block; }
     #workouts #wkHome { display:block !important; position:sticky; top:70px; max-height:calc(100vh - 90px); overflow:auto; }
-    .cards { grid-template-columns:1fr 1fr; }
-    .cards .wide { grid-column:span 2; }
-  }
-  #editorEmpty { display:none; }
-  @media (max-width: 899px) {
-    #workouts.editing #wkHome { display:none; }
-    .ctrl .row { margin:8px 0; }
+    .cards { grid-template-columns:1fr 1fr; } .cards .wide { grid-column:span 2; }
   }
 </style>
 </head>
@@ -178,16 +227,17 @@
 <div id="banner">Web Bluetooth not available. Use Chrome or Edge (Android, Windows, Mac) over https.</div>
 <header>
   <div class="wrap">
-    <div class="brand"><img src="icon-192.png" alt="">ERG Trainer</div>
+    <div class="brand"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7"></rect><path d="M6 18 L10 12 L14 15 L20 7" stroke="#0A0C10" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg><span>ERG Trainer</span></div>
     <nav>
       <button data-tab="ride" class="act">Ride</button>
       <button data-tab="workouts">Workouts</button>
       <button data-tab="settings">Settings</button>
     </nav>
+    <div class="mtog" id="modeSeg" role="group" aria-label="Mode"><button data-m="erg">ERG</button><button data-m="gears">Gears</button></div>
     <div class="chips">
-      <button class="chip" id="chipTrainer"><span class="dot"></span><span>Trainer</span></button>
-      <button class="chip" id="chipHR"><span class="dot"></span><span>HR</span></button>
-      <button class="chip" id="chipClick"><span class="dot"></span><span>Click</span></button>
+      <button class="chip" id="chipTrainer" aria-label="Trainer"><span class="dot"></span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l4-8h5l3 8M10 8l2 8"/></svg><span class="lab">Trainer</span></button>
+      <button class="chip" id="chipHR" aria-label="HR"><span class="dot"></span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span class="lab">HR</span></button>
+      <button class="chip" id="chipClick" aria-label="Click"><span class="dot"></span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="5"/><path d="M12 7v3M12 14v3"/></svg><span class="lab">Click</span></button>
     </div>
   </div>
 </header>
@@ -195,69 +245,88 @@
 
 <main class="wrap">
 <section id="ride" class="act">
-  <div class="modebar">
-    <div class="segc" id="modeSeg"><button data-m="erg">ERG · fixed watts</button><button data-m="gears">Gears · you set resistance</button></div>
-  </div>
-  <div class="tiles">
-    <div class="tile tgt" id="tTarget">
-      <div class="lbl"><span id="vTargetLbl">Target</span><span id="vTargetSub"></span></div>
-      <div class="big" id="vTarget">--<small> W</small></div>
-      <div class="soft" id="vSoft"></div>
+  <div class="top">
+    <div class="card hero" id="tTarget">
+      <div id="heroErg">
+        <div class="lbl"><span>Target</span><span class="badge" id="vBadge">ERG</span></div>
+        <div class="heroval"><span class="n num" id="vTarget">--</span><span class="u">W</span></div>
+        <div class="herosub" id="vTargetSub"></div>
+        <div class="soft" id="vSoft"></div>
+      </div>
+      <div id="heroGear" hidden>
+        <div class="lbl"><span>Gear</span><span class="badge" id="vGearRatio"></span></div>
+        <div class="gearrow">
+          <div class="heroval"><span class="n num" id="vGear">--</span><span class="u" id="vGearOf">/ 24</span></div>
+          <div class="ladder" id="vLadder" aria-hidden="true"></div>
+        </div>
+        <div class="minis">
+          <div class="mini"><div class="l">Resistance</div><div class="v num"><span id="vRes">--</span> <small>W</small></div></div>
+          <div class="mini"><div class="l">Speed</div><div class="v num"><span id="vSpd">--</span> <small>km/h</small></div></div>
+          <div class="mini"><div class="l">Gradient</div><div class="v num"><span id="vGr">0</span><small>%</small></div></div>
+        </div>
+        <div class="herosub" id="vGoal" style="margin-top:8px"></div>
+      </div>
+      <div class="dev" id="vDev">
+        <div class="devt"><span>Actual vs target</span><b class="num" id="vDevTxt">--</b></div>
+        <div class="devbar"><div class="knob" id="vKnob"></div></div>
+      </div>
     </div>
-    <div class="tile">
+    <div class="card">
       <div class="lbl"><span>Power</span><span>3 s</span></div>
-      <div class="big" id="vPower">--<small> W</small></div>
+      <div class="val num" id="vPower">--<small> W</small></div>
       <div class="sub" id="vPowerSub"></div>
+      <svg class="spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><path id="vSpark" d="" fill="none" stroke="#EEF1F6" stroke-width="1.4" vector-effect="non-scaling-stroke"></path></svg>
     </div>
-    <div class="tile">
+    <div class="card">
       <div class="lbl"><span>Cadence</span></div>
-      <div class="big" id="vCad">--<small> rpm</small></div>
+      <div class="val num" id="vCad">--<small> rpm</small></div>
       <div class="sub" id="vCadT"></div>
+      <div class="meter"><div id="vCadBar"></div></div>
     </div>
-    <div class="tile">
-      <div class="lbl"><span>Heart rate</span></div>
-      <div class="big" id="vHR">--<small> bpm</small></div>
+    <div class="card">
+      <div class="lbl"><span>Heart rate</span><span id="vHRz"></span></div>
+      <div class="val num" id="vHR">--<small> bpm</small></div>
       <div class="sub" id="vHRSub"></div>
+      <div class="zones" id="vZones"><div style="background:#6B7280"></div><div style="background:#3B82F6"></div><div style="background:#FBBF24"></div><div style="background:#F97316"></div><div style="background:#EF4444"></div></div>
     </div>
-    <div class="tile">
-      <div class="lbl"><span id="vSegLbl">Step left</span></div>
-      <div class="big" id="vSeg">--</div>
-      <div class="sub" id="vSegSub"></div>
-      <div class="bar" id="vSegBar"></div>
+    <div class="card steptile">
+      <svg class="ring" viewBox="0 0 92 92" id="vRingSvg" aria-hidden="true"><circle class="bg" cx="46" cy="46" r="38"></circle><circle class="fg" id="vRing" cx="46" cy="46" r="38" stroke-dasharray="238.8" stroke-dashoffset="238.8" transform="rotate(-90 46 46)"></circle></svg>
+      <div style="min-width:0">
+        <div class="stepk" id="vSegLbl">Distance</div>
+        <div class="val num" id="vSeg">--</div>
+        <div class="sub" id="vSegSub"></div>
+      </div>
     </div>
   </div>
 
-  <div class="info"><span><b id="vName">Free ride</b></span><span id="vNext"></span><span><span id="vDist"></span> &nbsp;<b id="vEl">0:00</b> / <span id="vTot">--</span></span></div>
-  <div class="prog"><div id="vProg"></div></div>
-  <div class="chartbox"><canvas id="cvRide" height="170" data-fill="1"></canvas><button class="clr" id="btnClear" title="Clear graph">Clear</button></div>
-
-  <div class="ctrl">
-    <div class="row">
-      <button class="b p lg" id="btnStart">Start</button>
-      <button class="b lg" id="btnSkip">Skip ⏭</button>
-      <button class="b d lg" id="btnStop">Stop</button>
-    </div>
-    <div class="row" id="rowInt">
-      <button class="b" id="btnIntDn">−5%</button>
-      <button class="b" id="vInt" disabled>100%</button>
-      <button class="b" id="btnIntUp">+5%</button>
-    </div>
-    <div class="row" id="rowGear">
-      <button class="b" id="btnGearDn">Gear −</button>
-      <button class="b" id="btnGearUp">Gear +</button>
-      <button class="b" id="btnGrDn">▼ 1%</button>
-      <button class="b" id="vGrade" disabled>0%</button>
-      <button class="b" id="btnGrUp">▲ 1%</button>
-    </div>
-    <div class="row" id="rowMan">
-      <button class="b" id="btnManDn10">−10</button>
-      <button class="b" id="btnManDn">−5</button>
-      <button class="b" id="btnManUp">+5</button>
-      <button class="b" id="btnManUp10">+10 W</button>
-    </div>
+  <div class="strip">
+    <div class="striprow"><span class="nm" id="vName">Free ride</span><span class="nx" id="vNext"></span><span class="tm num"><b id="vEl">0:00</b> <span>/ <span id="vTot">∞</span></span></span></div>
+    <div class="segs" id="vSegs"></div>
   </div>
-  <div class="mode" id="vMode"></div>
-  <div class="keys"><kbd>Space</kbd> start / pause &nbsp; <kbd>←</kbd><kbd>→</kbd> −/+ 5% or 5 W &nbsp; <kbd>↑</kbd><kbd>↓</kbd> ±10 W &nbsp; <kbd>S</kbd> skip &nbsp; <kbd>G</kbd> ERG / gears</div>
+
+  <div class="chartbox">
+    <canvas id="cvRide" height="170" data-fill="1"></canvas>
+    <div class="legend"><span><i style="background:#fff"></i>Power</span><span><i style="background:#F87171"></i>Heart rate</span><span><i style="border-top:1px dashed #8B93A5;height:0"></i>FTP</span></div>
+    <button class="clr" id="btnClear" title="Clear graph"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"></path></svg>Clear</button>
+  </div>
+
+  <div class="dock">
+    <button class="btn go" id="btnStart"></button>
+    <button class="btn skp" id="btnSkip">Skip step</button>
+    <button class="btn stp" id="btnStop">Stop</button>
+    <div class="stepper" id="rowInt">
+      <button id="btnIntDn" aria-label="Intensity down 5%">−</button><div class="mid"><div class="l">Intensity</div><div class="v num" id="vInt">100%</div></div><button id="btnIntUp" aria-label="Intensity up 5%">+</button>
+    </div>
+    <div class="stepper" id="rowMan">
+      <button id="btnManDn10" aria-label="Target down 10 W">−</button><div class="mid"><div class="l">Target</div><div class="v num" id="vManW">150 W</div></div><button id="btnManUp10" aria-label="Target up 10 W">+</button>
+    </div>
+    <div class="stepper" id="rowGear">
+      <button id="btnGearDn" aria-label="Shift down">−</button><div class="mid gearst"><div class="l">Gear</div><div class="v num" id="vGearSt">--</div></div><button id="btnGearUp" aria-label="Shift up">+</button>
+      <span class="sep"></span>
+      <button id="btnGrDn" aria-label="Gradient down 1%">−</button><div class="mid"><div class="l">Gradient</div><div class="v num" id="vGrade">0%</div></div><button id="btnGrUp" aria-label="Gradient up 1%">+</button>
+    </div>
+    <div class="hints"><span id="vMode"></span><span class="k" id="vKeys"></span></div>
+  </div>
 </section>
 
 <section id="workouts">
@@ -300,6 +369,7 @@
       <h2>Rider</h2>
       <label class="set">FTP (W) <input id="inFtp" type="number" inputmode="numeric" min="50" max="600"></label>
       <label class="set">Weight (kg) <input id="inWeight" type="number" inputmode="decimal" min="30" max="200" step="0.1" placeholder="--"></label>
+      <label class="set">Max heart rate (bpm) <input id="inMaxHr" type="number" inputmode="numeric" min="120" max="230" placeholder="190"></label>
       <div class="stat"><div><b id="vFtpWkg">--</b>FTP W/kg</div></div>
       <div class="row"><button class="b p" id="btnFtp">Save</button></div>
     </div>

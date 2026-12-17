@@ -467,7 +467,7 @@ function tick() {
 // ---------- chart ----------
 function zoneColor(w) {
   const r = w / ftp;
-  return r < .55 ? '#6b7280' : r < .75 ? '#3b82f6' : r < .9 ? '#22c55e' : r < 1.05 ? '#eab308' : r < 1.2 ? '#f97316' : '#ef4444';
+  return ZC[zoneOf(w)];
 }
 
 function sizeCanvas(cv) {
@@ -505,7 +505,8 @@ function drawChart(cv, wk, t, samples, mini) {
   }
   for (const s of samples || []) if (s.p) maxP = Math.max(maxP, s.p);
   maxP = Math.max(maxP * 1.1, mini ? 0 : ftp * 1.15, 100);
-  const X = v => v / total * w, Y = p => h - p / maxP * (h - 6);
+  const top = mini ? 2 : 34;   // room for legend
+  const X = v => v / total * w, Y = p => h - p / maxP * (h - top);
   if (wk) {
     for (const s of wk.steps) {
       g.fillStyle = zoneColor((s.p0 + s.p1) / 2);
@@ -534,9 +535,20 @@ function drawChart(cv, wk, t, samples, mini) {
   }
   g.strokeStyle = 'rgba(255,255,255,.35)'; g.setLineDash([4, 4]);
   g.beginPath(); g.moveTo(0, Y(ftp)); g.lineTo(w, Y(ftp)); g.stroke(); g.setLineDash([]);
-  g.textAlign = 'right'; g.fillText('FTP ' + ftp, w - 4, Y(ftp) < 16 ? Y(ftp) + 13 : Y(ftp) - 3);
+  g.textAlign = 'right'; g.fillText('FTP ' + ftp, w - 6, Y(ftp) + 13);
+  if (samples && samples.some(s => s.hr)) {
+    // heart rate on its own scale (60–200 bpm) across the full height
+    const YH = b => h - (b - 60) / 140 * (h - 10);
+    g.strokeStyle = 'rgba(248,113,113,.85)'; g.lineWidth = 1.5; g.beginPath();
+    let st = false;
+    for (const s of samples) {
+      if (!s.hr) { st = false; continue; }
+      if (!st) { g.moveTo(X(s.t), YH(s.hr)); st = true; } else g.lineTo(X(s.t), YH(s.hr));
+    }
+    g.stroke();
+  }
   if (samples && samples.length) {
-    g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath();
+    g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath();
     let started = false;
     for (const s of samples) {
       if (s.p == null) { started = false; continue; }
@@ -545,7 +557,7 @@ function drawChart(cv, wk, t, samples, mini) {
     g.stroke();
   }
   if (t != null) {
-    g.strokeStyle = '#4f9dff'; g.lineWidth = 2;
+    g.strokeStyle = getComputedStyle(document.body).getPropertyValue('--ac').trim() || '#3DB8FF'; g.lineWidth = 2;
     g.beginPath(); g.moveTo(X(t), 0); g.lineTo(X(t), h); g.stroke();
   }
 }
@@ -554,75 +566,146 @@ function drawChart(cv, wk, t, samples, mini) {
 function setBig(id, v, unit) { $(id).innerHTML = (v == null ? '--' : Math.round(v)) + (unit ? '<small> ' + unit + '</small>' : ''); }
 
 let lastChart = 0;
+const ZC = ['#6B7280', '#3B82F6', '#22C55E', '#EAB308', '#F97316', '#EF4444'];
+const zoneOf = w => { const r = w / ftp; return r < .55 ? 0 : r < .75 ? 1 : r < .9 ? 2 : r < 1.05 ? 3 : r < 1.2 ? 4 : 5; };
+let maxHr = store.get('maxhr', 190);
+let segsFor = null, ladderN = 0;
+const setTxt = (id, v) => { const el = $(id); if (el.textContent !== v) el.textContent = v; };
+
+function buildSegs() {
+  const box = $('#vSegs');
+  box.innerHTML = '';
+  box.classList.toggle('free', !R.wk);
+  if (R.wk) for (const s of R.wk.steps) {
+    const d = document.createElement('div');
+    d.style.flexGrow = s.dur;
+    d.innerHTML = `<i style="background:${ZC[zoneOf((s.p0 + s.p1) / 2)]}"></i>`;
+    box.appendChild(d);
+  }
+  segsFor = R.wk;
+}
+function buildLadder() {
+  $('#vLadder').innerHTML = GEARS.map((_, i) => `<div style="height:${(20 + i / (GEARS.length - 1) * 80).toFixed(0)}%"></div>`).join('');
+  ladderN = GEARS.length;
+}
+
 function render(tgt) {
   const gears = MODE === 'gears';
-  const pedalling = (fresh(live.power, live.dataAt) || 0) > 20;
+  document.body.classList.toggle('gears', gears);
   document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.m === MODE));
-  $('#tTarget').classList.toggle('gearmode', gears);
+  const p3 = power3s(), cad = fresh(live.cad, live.dataAt), hr = fresh(live.hr, live.hrAt);
+  const pedalling = (p3 || 0) > 20;
   const hint = !R.running && pedalling ? 'Press Start to begin recording' : '';
+
+  // hero
+  $('#heroErg').hidden = gears; $('#heroGear').hidden = !gears;
   if (gears) {
-    $('#vTargetLbl').textContent = 'Gear';
-    $('#vTarget').innerHTML = (G.gear + 1) + '<small> / ' + GEARS.length + '</small>';
-    $('#vTargetSub').textContent = R.wk ? 'goal ' + tgt + ' W' + (weight ? ' · ' + (tgt / weight).toFixed(2) + ' W/kg' : '') : '';
-    $('#vSoft').textContent = hint || `${G.p} W resistance · ${(G.speed * 3.6).toFixed(1)} km/h · ${G.grade}%`;
-    $('#vSoft').classList.toggle('info2', !hint);
-    $('#vMode').textContent = 'Gears: Click / ← → shift · ↑ ↓ gradient · G = ERG' + (R.running ? '' : ' · not recording');
+    if (ladderN !== GEARS.length) buildLadder();
+    setTxt('#vGear', String(G.gear + 1)); setTxt('#vGearOf', '/ ' + GEARS.length);
+    const r = GEARS[G.gear];
+    setTxt('#vGearRatio', 'ratio ' + r.toFixed(2) + ' ≈ 50×' + Math.round(50 / r));
+    [...$('#vLadder').children].forEach((d, i) => { d.className = i === G.gear ? 'cur' : i < G.gear ? 'lo' : ''; });
+    setTxt('#vRes', String(G.p)); setTxt('#vSpd', (G.speed * 3.6).toFixed(1)); setTxt('#vGr', String(G.grade));
+    setTxt('#vGoal', hint || (R.wk ? 'Workout goal ' + tgt + ' W' + (weight ? ' · ' + (tgt / weight).toFixed(2) + ' W/kg' : '') : ''));
   } else {
-    $('#vTargetLbl').textContent = 'Target';
-    setBig('#vTarget', tgt, 'W');
-    $('#vTargetSub').textContent = [Math.round(tgt / ftp * 100) + '% FTP', wkg(tgt)].filter(Boolean).join(' · ');
-    $('#vSoft').textContent = R.softMsg || hint;
-    $('#vSoft').classList.remove('info2');
-    $('#vMode').textContent = (R.wk ? 'ERG workout: Click / ← → intensity ±5%' : 'ERG free ride: Click / ← → target ±10 W / ±5 W')
-      + ' · G = gears' + (R.running ? '' : ' · not recording');
+    setTxt('#vTarget', String(tgt));
+    setTxt('#vTargetSub', [Math.round(tgt / ftp * 100) + '% FTP', wkg(tgt)].filter(Boolean).join(' · '));
+    setTxt('#vBadge', R.wk ? 'ERG · intensity ' + R.intensity + '%' : 'ERG · free ride');
+    setTxt('#vSoft', R.softMsg || hint);
   }
-  $('#rowGear').style.display = gears ? '' : 'none';
-  $('#vGrade').textContent = G.grade + '%';
-  $('#vDist').textContent = R.running || G.dist ? (G.dist / 1000).toFixed(2) + ' km' : '';
-  const p3 = power3s();
-  setBig('#vPower', p3, 'W');
-  $('#vPowerSub').textContent = p3 == null ? '' : [wkg(p3), tgt && (MODE === 'erg' || R.wk) ? Math.round(p3 / tgt * 100) + '% of ' + (MODE === 'erg' ? 'target' : 'goal') : ''].filter(Boolean).join(' · ');
-  setBig('#vCad', fresh(live.cad, live.dataAt), 'rpm');
-  setBig('#vHR', fresh(live.hr, live.hrAt), 'bpm');
+  // actual vs target (target = ERG target, or workout goal in gears)
+  const ref = gears ? (R.wk ? tgt : null) : tgt;
+  $('#vDev').style.display = ref ? '' : 'none';
+  $('#vDev').style.visibility = p3 != null ? 'visible' : 'hidden';
+  if (ref && p3 != null) {
+    const dev = (p3 - ref) / ref;
+    $('#vKnob').style.left = (50 + Math.max(-1, Math.min(1, dev / 0.2)) * 50) + '%';
+    const d = Math.round(p3 - ref);
+    setTxt('#vDevTxt', Math.round(p3) + ' W · ' + (d >= 0 ? '+' : '−') + Math.abs(d) + ' W');
+  }
+
+  // power
+  $('#vPower').innerHTML = (p3 == null ? '--' : Math.round(p3)) + '<small> W</small>';
+  setTxt('#vPowerSub', p3 == null ? '' : [wkg(p3), gears ? Math.round(p3 / ftp * 100) + '% FTP' : ''].filter(Boolean).join(' · '));
+  const sp = R.live.slice(-60).filter(v => v != null);
+  if (sp.length > 1) {
+    const mx = Math.max(...sp, 50) * 1.1;
+    $('#vSpark').setAttribute('d', sp.map((v, i) => (i ? 'L' : 'M') + (i / (sp.length - 1) * 120).toFixed(1) + ' ' + (26 - v / mx * 24).toFixed(1)).join(' '));
+  }
+  // cadence
+  $('#vCad').innerHTML = (cad == null ? '--' : Math.round(cad)) + '<small> rpm</small>';
+  $('#vCadBar').style.width = Math.min(100, (cad || 0) / 120 * 100) + '%';
+  // heart rate
+  $('#vHR').innerHTML = (hr == null ? '--' : hr) + '<small> bpm</small>';
   const hrs = R.samples.filter(x => x.hr);
-  $('#vHRSub').textContent = hrs.length ? 'avg ' + Math.round(hrs.reduce((a, x) => a + x.hr, 0) / hrs.length) : '';
-  $('#vName').textContent = R.name + (R.paused ? ' · PAUSED' : '');
-  $('#vEl').textContent = fmt(R.t);
-  $('#vTot').textContent = R.wk ? fmt(R.wk.total) : '∞';
-  $('#vProg').style.width = R.wk ? Math.min(100, R.t / R.wk.total * 100) + '%' : '0';
-  $('#btnStart').textContent = !R.running ? 'Start' : R.paused ? 'Resume' : 'Pause';
-  $('#vInt').textContent = R.intensity + '%';
-  $('#rowInt').style.display = R.wk && !gears ? '' : 'none';
-  $('#rowMan').style.display = R.wk || gears ? 'none' : '';
-  $('#btnSkip').style.display = R.wk ? '' : 'none';
-  let seg = '--', next = '', cadT = '', segLbl = 'Step left', segSub = '', segPct = 0;
+  setTxt('#vHRSub', hrs.length ? 'avg ' + Math.round(hrs.reduce((a, x) => a + x.hr, 0) / hrs.length) + ' · max ' + Math.max(...hrs.map(x => x.hr)) : (hr ? Math.round(hr / maxHr * 100) + '% of max' : ''));
+  const z = hr ? Math.max(0, Math.min(4, Math.floor((hr / maxHr - 0.5) * 10))) : -1;
+  [...$('#vZones').children].forEach((d, i) => d.classList.toggle('on', i === z));
+  setTxt('#vHRz', z >= 0 ? 'Z' + (z + 1) : '');
+  $('#vHRz').style.color = z >= 0 ? ['#9CA3AF', '#60A5FA', '#FBBF24', '#F97316', '#EF4444'][z] : '';
+
+  // step tile / distance tile, strip
+  if (segsFor !== R.wk) buildSegs();
+  let next = '', cadT = '';
+  const ring = $('#vRing');
   if (R.wk) {
     const k = stepAt(R.t);
+    const segEls = $('#vSegs').children;
+    for (let i = 0; i < segEls.length; i++) {
+      const s = R.wk.steps[i];
+      segEls[i].firstChild.style.width = (R.t >= s.start + s.dur ? 100 : R.t <= s.start ? 0 : (R.t - s.start) / s.dur * 100) + '%';
+    }
+    $('#vRingSvg').style.display = '';
     if (k >= 0) {
-      const s = R.wk.steps[k];
-      seg = fmt(s.start + s.dur - R.t);
-      segLbl = (KINDS[s.kind] || ['Step'])[0] + ' left';
-      segSub = `step ${k + 1}/${R.wk.steps.length} · ${fmt(s.dur)}`;
-      segPct = (R.t - s.start) / s.dur * 100;
+      const s = R.wk.steps[k], col = ZC[zoneOf((s.p0 + s.p1) / 2)];
+      const kn = (KINDS[s.kind] || ['Step', '#fff']);
+      setTxt('#vSegLbl', kn[0] + ' · step ' + (k + 1) + '/' + R.wk.steps.length);
+      $('#vSegLbl').style.color = kn[1];
+      setTxt('#vSeg', fmt(s.start + s.dur - R.t));
+      setTxt('#vSegSub', 'left of ' + fmt(s.dur));
+      ring.style.stroke = col;
+      ring.setAttribute('stroke-dashoffset', (238.8 * (1 - (R.t - s.start) / s.dur)).toFixed(1));
       if (s.cad) cadT = 'target ' + s.cad + ' rpm';
       const n = R.wk.steps[k + 1];
       if (n) {
-        const pw = n.p0 === n.p1 ? Math.round(n.p0 * R.intensity / 100) + ' W'
-          : Math.round(n.p0 * R.intensity / 100) + '→' + Math.round(n.p1 * R.intensity / 100) + ' W';
-        next = `Next: ${(KINDS[n.kind] || [''])[0]} ${pw} for ${fmt(n.dur)}${n.cad ? ' @' + n.cad : ''}`;
-      } else next = 'Last segment';
-    } else seg = 'done';
+        const w0 = Math.round(n.p0 * R.intensity / 100), w1 = Math.round(n.p1 * R.intensity / 100);
+        next = `Next: ${(KINDS[n.kind] || [''])[0]} ${w0 === w1 ? w0 : w0 + '→' + w1} W for ${fmt(n.dur)}`;
+      } else next = 'Last step';
+    } else { setTxt('#vSeg', 'done'); setTxt('#vSegSub', ''); }
+  } else {
+    $('#vRingSvg').style.display = 'none';
+    setTxt('#vSegLbl', 'Distance'); $('#vSegLbl').style.color = 'var(--mu)';
+    $('#vSeg').innerHTML = (G.dist / 1000).toFixed(2) + '<small> km</small>';
+    setTxt('#vSegSub', R.t > 5 ? 'avg ' + (G.dist / R.t * 3.6).toFixed(1) + ' km/h' : (G.speed * 3.6).toFixed(1) + ' km/h now');
   }
-  $('#vSeg').textContent = seg;
-  $('#vSegLbl').textContent = segLbl;
-  $('#vSegSub').textContent = segSub;
-  $('#vSegBar').style.width = segPct + '%';
-  $('#vNext').textContent = next;
-  $('#vCadT').textContent = cadT;
+  setTxt('#vCadT', cadT || (gears ? 'faster = more watts' : ''));
+  setTxt('#vName', R.name + (R.paused ? ' · paused' : ''));
+  setTxt('#vNext', next || (R.running ? 'Recording' : 'Not recording'));
+  setTxt('#vEl', fmt(R.t));
+  setTxt('#vTot', R.wk ? fmt(R.wk.total) : (G.dist / 1000).toFixed(2) + ' km');
+
+  // dock
+  const lab = !R.running ? 'Start' : R.paused ? 'Resume' : 'Pause';
+  if ($('#btnStart').dataset.l !== lab) {
+    $('#btnStart').dataset.l = lab;
+    $('#btnStart').innerHTML = (lab === 'Pause'
+      ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1.5"/><rect x="14" y="4" width="5" height="16" rx="1.5"/></svg>'
+      : '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg>') + lab;
+  }
+  setTxt('#vInt', R.intensity + '%');
+  setTxt('#vManW', R.manualW + ' W');
+  setTxt('#vGearSt', String(G.gear + 1));
+  setTxt('#vGrade', G.grade + '%');
+  $('#rowInt').style.display = R.wk && !gears ? '' : 'none';
+  $('#rowMan').style.display = R.wk || gears ? 'none' : '';
+  $('#rowGear').style.display = gears ? '' : 'none';
+  $('#btnSkip').style.display = R.wk ? '' : 'none';
+  setTxt('#vMode', gears ? 'Click: shift' : R.wk ? 'Click: intensity ±5%' : 'Click: ±10 W');
+  setTxt('#vKeys', gears ? ' · Space start/pause · ← → shift · ↑ ↓ gradient · G ERG' : ' · Space start/pause · ← → ' + (R.wk ? 'intensity' : '±5 W') + (R.wk ? ' · S skip' : '') + ' · G gears');
+
   const now = performance.now();
   if (now - lastChart > 1000 && $('#ride').classList.contains('act')) {
     lastChart = now;
-    // before Start: show the last 10 min of live power so you see the trainer working
     const pre = !R.running && !R.samples.length;
     const trace = pre ? R.live.map((p, i) => ({ t: i, p })) : R.samples;
     drawChart($('#cvRide'), R.wk, R.wk ? R.t : null, R.wk && pre ? [] : trace);
@@ -916,7 +999,6 @@ $('#btnSkip').onclick = skip;
 $('#btnIntUp').onclick = () => { R.intensity = Math.min(150, R.intensity + 5); };
 $('#btnIntDn').onclick = () => { R.intensity = Math.max(50, R.intensity - 5); };
 const man = d => { R.manualW = Math.max(0, Math.min(1500, R.manualW + d)); store.set('manualW', R.manualW); };
-$('#btnManUp').onclick = () => man(5); $('#btnManDn').onclick = () => man(-5);
 $('#btnManUp10').onclick = () => man(10); $('#btnManDn10').onclick = () => man(-10);
 
 $('#btnFree').onclick = () => loadWorkout(null);
@@ -939,6 +1021,7 @@ $('#edCancel').onclick = () => { if (confirm('Discard changes?')) closeEditor();
 const showFtpWkg = () => { $('#vFtpWkg').textContent = weight ? (ftp / weight).toFixed(2) : '--'; };
 $('#inFtp').value = ftp;
 $('#inWeight').value = weight ?? '';
+$('#inMaxHr').value = maxHr;
 showFtpWkg();
 $('#btnFtp').onclick = () => {
   const v = +$('#inFtp').value, kgRaw = $('#inWeight').value.trim().replace(',', '.'), kg = +kgRaw;
@@ -946,6 +1029,8 @@ $('#btnFtp').onclick = () => {
   if (kgRaw && !(kg >= 30 && kg <= 200)) return alert('Weight 30–200 kg');
   ftp = v; store.set('ftp', ftp);
   weight = kgRaw ? kg : null; store.set('weight', weight);
+  const mh = +$('#inMaxHr').value;
+  if (mh >= 120 && mh <= 230) { maxHr = mh; store.set('maxhr', maxHr); }
   if (R.tree && !R.running) { try { R.wk = treeToSteps(R.tree, ftp); } catch {} }
   showFtpWkg(); renderLast();
   toast('Saved');
@@ -998,18 +1083,19 @@ $('#btnGears').onclick = () => {
   if (!(n >= 2 && n <= 40)) return alert('Gears: 2–40');
   if (!(lo >= 0.3 && hi <= 8 && hi > lo)) return alert('Ratios: 0.3–8, highest > lowest');
   if (!(wheel >= 1500 && wheel <= 2400)) return alert('Wheel 1500–2400 mm');
-  GCFG = { n, lo, hi, wheel }; store.set('gearcfg', GCFG); buildGears(); G.gear = Math.min(G.gear, GEARS.length - 1); showGearCfg(); toast('Gears saved');
+  GCFG = { n, lo, hi, wheel }; store.set('gearcfg', GCFG); buildGears(); G.gear = Math.min(G.gear, GEARS.length - 1); ladderN = 0; showGearCfg(); toast('Gears saved');
 };
-$('#btnGearsReset').onclick = () => { GCFG = { n: 24, lo: 0.75, hi: 5.5, wheel: 2105 }; store.set('gearcfg', GCFG); buildGears(); G.gear = Math.min(G.gear, GEARS.length - 1); showGearCfg(); };
+$('#btnGearsReset').onclick = () => { GCFG = { n: 24, lo: 0.75, hi: 5.5, wheel: 2105 }; store.set('gearcfg', GCFG); buildGears(); G.gear = Math.min(G.gear, GEARS.length - 1); ladderN = 0; showGearCfg(); };
 $('#btnGearDn').onclick = () => shift(-1); $('#btnGearUp').onclick = () => shift(1);
 $('#btnGrDn').onclick = () => setGrade(-1); $('#btnGrUp').onclick = () => setGrade(1);
-const setHH = () => document.documentElement.style.setProperty('--hh', document.querySelector('header').offsetHeight + 'px');
+const setHH = () => { const hd = document.querySelector('header'); document.documentElement.style.setProperty('--hh', (hd.offsetTop + hd.offsetHeight) + 'px'); };
 setHH();
 window.addEventListener('resize', () => { setHH(); lastChart = 0; if (ed) previewEditor(); });
 
 window.addEventListener('beforeunload', e => { if (R.running) { e.preventDefault(); e.returnValue = ''; } });
 
 if (!navigator.bluetooth) $('#banner').style.display = 'block';
+setHH();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 renderLast();
 setInterval(tick, 250);
