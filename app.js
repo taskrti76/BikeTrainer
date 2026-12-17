@@ -45,7 +45,7 @@ const T = { dev: null, cp: null, ok: false, lastSent: null, lastSendAt: 0, q: Pr
 const H = { dev: null, manualOff: false };
 const R = {
   name: 'Free ride', tree: null, wk: null, t: 0, running: false, paused: false,
-  intensity: 100, manualW: store.get('manualW', 150), samples: [], lastTick: performance.now(), lastSample: 0,
+  intensity: 100, manualW: store.get('manualW', 150), samples: [], lastTick: performance.now(), lastSample: 0, live: [], lastLive: 0,
 };
 
 // ---------- trainer (FTMS) ----------
@@ -369,6 +369,11 @@ function tick() {
   const now = performance.now();
   const dt = (now - R.lastTick) / 1000;
   R.lastTick = now;
+  if (now - R.lastLive >= 1000) {
+    R.lastLive = now;
+    R.live.push(fresh(live.power, live.dataAt));
+    if (R.live.length > 600) R.live.shift();
+  }
   if (R.running && !R.paused) {
     R.t += dt;
     if (now - R.lastSample >= 1000) {
@@ -479,7 +484,10 @@ function setBig(id, v, unit) { $(id).innerHTML = (v == null ? '--' : Math.round(
 let lastChart = 0;
 function render(tgt) {
   setBig('#vTarget', tgt, 'W');
-  $('#vSoft').textContent = R.softMsg || '';
+  const pedalling = (fresh(live.power, live.dataAt) || 0) > 20;
+  $('#vSoft').textContent = R.softMsg || (!R.running && pedalling ? 'Press Start to begin recording' : '');
+  $('#vMode').textContent = (R.wk ? 'Workout: Click / ← → change intensity ±5%' : 'Free ride: Click / ← → change target ±10 W / ±5 W')
+    + (R.running ? '' : ' · not recording');
   $('#vTargetSub').textContent = [Math.round(tgt / ftp * 100) + '% FTP', wkg(tgt)].filter(Boolean).join(' · ');
   const p3 = power3s();
   setBig('#vPower', p3, 'W');
@@ -524,7 +532,10 @@ function render(tgt) {
   const now = performance.now();
   if (now - lastChart > 1000 && $('#ride').classList.contains('act')) {
     lastChart = now;
-    drawChart($('#cvRide'), R.wk, R.wk ? R.t : null, R.samples);
+    // before Start: show the last 10 min of live power so you see the trainer working
+    const pre = !R.running && !R.samples.length;
+    const trace = pre ? R.live.map((p, i) => ({ t: i, p })) : R.samples;
+    drawChart($('#cvRide'), R.wk, R.wk ? R.t : null, R.wk && pre ? [] : trace);
   }
 }
 

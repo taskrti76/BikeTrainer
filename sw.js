@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION after changing files so phones pick up the update.
-const VERSION = 'erg-v5';
+const VERSION = 'erg-v6';
 const FILES = ['./', 'index.html', 'app.js', 'workout.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
