@@ -40,6 +40,51 @@ function power3s() {
   return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : live.power;
 }
 // soft start: hold light load until start cadence, then ramp to target
+// ---------- virtual gears ----------
+// Gears mode: resistance = road model. cadence x gear -> speed -> watts (rolling + air + gradient),
+// sent to the trainer as an ERG target ~1.4x per second.
+const GEARS = Array.from({ length: 24 }, (_, i) => 0.75 * Math.pow(5.5 / 0.75, i / 23));   // chainring/cog ratio
+const WHEEL = 2.105;                                   // m, 700x28c
+let MODE = store.get('mode', 'erg');                   // 'erg' | 'gears'
+const G = { gear: store.get('gear', 9), grade: 0, speed: 0, dist: 0, p: 0 };
+
+function roadPower(v, grade) {
+  const m = (weight || 75) + 9, g = 9.81, th = Math.atan(grade / 100);
+  return ((0.004 * m * g * Math.cos(th) + m * g * Math.sin(th)) * v + 0.5 * 1.2 * 0.32 * v ** 3) / 0.975;
+}
+function gearPower(cad) {
+  if (cad == null || cad < 15) { G.speed = 0; return 0; }
+  const v = cad / 60 * GEARS[G.gear] * WHEEL;
+  G.speed = v;
+  return Math.max(0, Math.min(1500, Math.round(roadPower(v, G.grade))));
+}
+// virtual speed for ERG mode: flat-road speed that needs this power
+function speedFromPower(p) {
+  if (!p || p <= 0) return 0;
+  let lo = 0, hi = 30;
+  for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (roadPower(mid, 0) < p) lo = mid; else hi = mid; }
+  return lo;
+}
+function shift(d) {
+  G.gear = Math.max(0, Math.min(GEARS.length - 1, G.gear + d));
+  store.set('gear', G.gear);
+  toast('Gear ' + (G.gear + 1));
+}
+function setGrade(d) {
+  G.grade = Math.max(-10, Math.min(20, G.grade + d));
+  toast('Gradient ' + G.grade + '%');
+}
+function setMode(m) {
+  if (m === MODE) return;
+  MODE = m; store.set('mode', m);
+  T.lastSent = null; resetSoft();
+  if (T.ok) {
+    if (m === 'gears' || (R.running && !R.paused)) cpWrite([0x07]).catch(() => {});
+    else cpWrite([0x08, 0x01]).catch(() => {});      // ERG idle: release resistance until Start
+  }
+  toast(m === 'gears' ? 'Gears mode' : 'ERG mode');
+}
+
 let SOFT = Object.assign({ on: true, cad: 70, rate: 20, floor: 40, steps: true }, store.get('soft', {}));
 const T = { dev: null, cp: null, ok: false, lastSent: null, lastSendAt: 0, q: Promise.resolve(), manualOff: false };
 const H = { dev: null, manualOff: false };
@@ -209,7 +254,8 @@ function onClickMsg(dv) {
 
 function clickPress(name) {
   const d = name === 'plus' ? 1 : -1;
-  if (R.wk) { R.intensity = Math.max(50, Math.min(150, R.intensity + 5 * d)); toast('Intensity ' + R.intensity + '%'); }
+  if (MODE === 'gears') shift(d);
+  else if (R.wk) { R.intensity = Math.max(50, Math.min(150, R.intensity + 5 * d)); toast('Intensity ' + R.intensity + '%'); }
   else { man(10 * d); toast(R.manualW + ' W'); }
   if (navigator.vibrate) navigator.vibrate(30);
 }
@@ -341,7 +387,7 @@ function start() {
     return;
   }
   if (!T.ok && !confirm('Trainer not connected. Start anyway?')) return;
-  R.t = 0; R.samples = []; R.running = true; R.paused = false;
+  R.t = 0; R.samples = []; R.running = true; R.paused = false; G.dist = 0;
   R.startedAt = Date.now(); T.lastSent = null; resetSoft();
   if (T.ok) cpWrite([0x07]).catch(() => {});
   keepAwake();
@@ -351,7 +397,7 @@ function finish(ask = true) {
   if (!R.running) return;
   if (ask && !confirm('Stop ride?')) return;
   R.running = false; R.paused = false;
-  if (T.ok) cpWrite([0x08, 0x01]).catch(() => {});   // stop: releases ERG
+  if (T.ok && MODE === 'erg') cpWrite([0x08, 0x01]).catch(() => {});   // stop: releases ERG (gears keep riding)
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
   if (R.samples.length > 10) {
     store.set('lastRide', { name: R.name, samples: R.samples });
@@ -376,20 +422,30 @@ function tick() {
   }
   if (R.running && !R.paused) {
     R.t += dt;
+    G.dist += G.speed * dt;
     if (now - R.lastSample >= 1000) {
       R.lastSample = now;
       R.samples.push({
         ts: Date.now(), t: Math.round(R.t),
         p: fresh(live.power, live.dataAt), c: fresh(live.cad, live.dataAt),
-        hr: fresh(live.hr, live.hrAt), tg: targetNow(),
+        hr: fresh(live.hr, live.hrAt), tg: MODE === 'gears' ? G.p : targetNow(), d: Math.round(G.dist),
       });
     }
     if (R.wk && R.t >= R.wk.total) finish(false);
   }
   const raw = targetNow();
-  const tgt = R.running && !R.paused ? softTarget(raw, dt) : raw;
-  if (!R.running || R.paused) R.softMsg = '';
-  if (T.ok && R.running && !R.paused && tgt !== T.lastSent && now - T.lastSendAt >= 1000) {
+  let tgt;
+  if (MODE === 'gears') {
+    tgt = G.p = gearPower(fresh(live.cad, live.dataAt));
+    R.softMsg = '';
+  } else {
+    tgt = R.running && !R.paused ? softTarget(raw, dt) : raw;
+    if (!R.running || R.paused) R.softMsg = '';
+    G.speed = speedFromPower(fresh(live.power, live.dataAt));
+  }
+  // gears: resistance always follows (also before Start); ERG: only while riding
+  const active = T.ok && !R.paused && (MODE === 'gears' || R.running);
+  if (active && tgt !== T.lastSent && now - T.lastSendAt >= (MODE === 'gears' ? 700 : 1000)) {
     T.lastSent = tgt; T.lastSendAt = now;
     setPower(tgt).catch(e => console.warn(e));
   }
@@ -405,8 +461,12 @@ function zoneColor(w) {
 function sizeCanvas(cv) {
   const dpr = window.devicePixelRatio || 1;
   if (!cv.dataset.h) cv.dataset.h = cv.getAttribute('height');
-  const h = cv.dataset.hd && matchMedia('(min-width: 900px)').matches ? +cv.dataset.hd : +cv.dataset.h;
-  cv.style.height = h + 'px';
+  let h;
+  if (cv.dataset.fill) h = Math.max(120, cv.parentElement.clientHeight);
+  else {
+    h = cv.dataset.hd && matchMedia('(min-width: 900px)').matches ? +cv.dataset.hd : +cv.dataset.h;
+    cv.style.height = h + 'px';
+  }
   const w = cv.clientWidth;
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
     cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
@@ -483,15 +543,33 @@ function setBig(id, v, unit) { $(id).innerHTML = (v == null ? '--' : Math.round(
 
 let lastChart = 0;
 function render(tgt) {
-  setBig('#vTarget', tgt, 'W');
+  const gears = MODE === 'gears';
   const pedalling = (fresh(live.power, live.dataAt) || 0) > 20;
-  $('#vSoft').textContent = R.softMsg || (!R.running && pedalling ? 'Press Start to begin recording' : '');
-  $('#vMode').textContent = (R.wk ? 'Workout: Click / ← → change intensity ±5%' : 'Free ride: Click / ← → change target ±10 W / ±5 W')
-    + (R.running ? '' : ' · not recording');
-  $('#vTargetSub').textContent = [Math.round(tgt / ftp * 100) + '% FTP', wkg(tgt)].filter(Boolean).join(' · ');
+  document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.m === MODE));
+  $('#tTarget').classList.toggle('gearmode', gears);
+  const hint = !R.running && pedalling ? 'Press Start to begin recording' : '';
+  if (gears) {
+    $('#vTargetLbl').textContent = 'Gear';
+    $('#vTarget').innerHTML = (G.gear + 1) + '<small> / ' + GEARS.length + '</small>';
+    $('#vTargetSub').textContent = R.wk ? 'goal ' + tgt + ' W' + (weight ? ' · ' + (tgt / weight).toFixed(2) + ' W/kg' : '') : '';
+    $('#vSoft').textContent = hint || `${G.p} W resistance · ${(G.speed * 3.6).toFixed(1)} km/h · ${G.grade}%`;
+    $('#vSoft').classList.toggle('info2', !hint);
+    $('#vMode').textContent = 'Gears: Click / ← → shift · ↑ ↓ gradient · G = ERG' + (R.running ? '' : ' · not recording');
+  } else {
+    $('#vTargetLbl').textContent = 'Target';
+    setBig('#vTarget', tgt, 'W');
+    $('#vTargetSub').textContent = [Math.round(tgt / ftp * 100) + '% FTP', wkg(tgt)].filter(Boolean).join(' · ');
+    $('#vSoft').textContent = R.softMsg || hint;
+    $('#vSoft').classList.remove('info2');
+    $('#vMode').textContent = (R.wk ? 'ERG workout: Click / ← → intensity ±5%' : 'ERG free ride: Click / ← → target ±10 W / ±5 W')
+      + ' · G = gears' + (R.running ? '' : ' · not recording');
+  }
+  $('#rowGear').style.display = gears ? '' : 'none';
+  $('#vGrade').textContent = G.grade + '%';
+  $('#vDist').textContent = R.running || G.dist ? (G.dist / 1000).toFixed(2) + ' km' : '';
   const p3 = power3s();
   setBig('#vPower', p3, 'W');
-  $('#vPowerSub').textContent = p3 == null ? '' : [wkg(p3), tgt ? Math.round(p3 / tgt * 100) + '%' : ''].filter(Boolean).join(' · ');
+  $('#vPowerSub').textContent = p3 == null ? '' : [wkg(p3), tgt && (MODE === 'erg' || R.wk) ? Math.round(p3 / tgt * 100) + '% of ' + (MODE === 'erg' ? 'target' : 'goal') : ''].filter(Boolean).join(' · ');
   setBig('#vCad', fresh(live.cad, live.dataAt), 'rpm');
   setBig('#vHR', fresh(live.hr, live.hrAt), 'bpm');
   const hrs = R.samples.filter(x => x.hr);
@@ -502,8 +580,8 @@ function render(tgt) {
   $('#vProg').style.width = R.wk ? Math.min(100, R.t / R.wk.total * 100) + '%' : '0';
   $('#btnStart').textContent = !R.running ? 'Start' : R.paused ? 'Resume' : 'Pause';
   $('#vInt').textContent = R.intensity + '%';
-  $('#rowInt').style.display = R.wk ? '' : 'none';
-  $('#rowMan').style.display = R.wk ? 'none' : '';
+  $('#rowInt').style.display = R.wk && !gears ? '' : 'none';
+  $('#rowMan').style.display = R.wk || gears ? 'none' : '';
   $('#btnSkip').style.display = R.wk ? '' : 'none';
   let seg = '--', next = '', cadT = '', segLbl = 'Step left', segSub = '', segPct = 0;
   if (R.wk) {
@@ -783,7 +861,9 @@ function exportTCX() {
   const s = lr.samples, iso = ts => new Date(ts).toISOString();
   const hs = s.filter(x => x.hr).map(x => x.hr);
   const kj = Math.round(s.reduce((a, x) => a + (x.p || 0), 0) / 1000);
+  const dist = s.length && s[s.length - 1].d ? s[s.length - 1].d : 0;
   const pts = s.map(x => '<Trackpoint><Time>' + iso(x.ts) + '</Time>' +
+    (x.d != null ? '<DistanceMeters>' + x.d + '</DistanceMeters>' : '') +
     (x.hr ? '<HeartRateBpm><Value>' + x.hr + '</Value></HeartRateBpm>' : '') +
     (x.c != null ? '<Cadence>' + Math.round(x.c) + '</Cadence>' : '') +
     (x.p != null ? '<Extensions><ns3:TPX><ns3:Watts>' + x.p + '</ns3:Watts></ns3:TPX></Extensions>' : '') +
@@ -794,7 +874,7 @@ function exportTCX() {
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2" xmlns:ns3="http://www.garmin.com/xmlschemas/ActivityExtension/v2">
 <Activities><Activity Sport="Biking"><Id>${iso(s[0].ts)}</Id>
-<Lap StartTime="${iso(s[0].ts)}"><TotalTimeSeconds>${s.length}</TotalTimeSeconds><DistanceMeters>0</DistanceMeters>
+<Lap StartTime="${iso(s[0].ts)}"><TotalTimeSeconds>${s.length}</TotalTimeSeconds><DistanceMeters>${dist}</DistanceMeters>
 <Calories>${kj}</Calories>${hrStats}<Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod>
 <Track>
 ${pts}
@@ -877,6 +957,9 @@ document.addEventListener('keydown', e => {
   const k = e.key;
   if (k === ' ') start();
   else if (k === 's' || k === 'S') skip();
+  else if (k === 'g' || k === 'G') setMode(MODE === 'gears' ? 'erg' : 'gears');
+  else if (MODE === 'gears' && (k === 'ArrowLeft' || k === 'ArrowRight')) shift(k === 'ArrowRight' ? 1 : -1);
+  else if (MODE === 'gears' && (k === 'ArrowUp' || k === 'ArrowDown')) setGrade(k === 'ArrowUp' ? 1 : -1);
   else if (k === 'ArrowLeft' || k === 'ArrowRight') {
     const d = k === 'ArrowRight' ? 1 : -1;
     if (R.wk) { R.intensity = Math.max(50, Math.min(150, R.intensity + 5 * d)); toast('Intensity ' + R.intensity + '%'); }
@@ -889,7 +972,12 @@ document.addEventListener('keydown', e => {
   e.preventDefault();
 });
 
-window.addEventListener('resize', () => { lastChart = 0; if (ed) previewEditor(); });
+document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => setMode(b.dataset.m));
+$('#btnGearDn').onclick = () => shift(-1); $('#btnGearUp').onclick = () => shift(1);
+$('#btnGrDn').onclick = () => setGrade(-1); $('#btnGrUp').onclick = () => setGrade(1);
+const setHH = () => document.documentElement.style.setProperty('--hh', document.querySelector('header').offsetHeight + 'px');
+setHH();
+window.addEventListener('resize', () => { setHH(); lastChart = 0; if (ed) previewEditor(); });
 
 window.addEventListener('beforeunload', e => { if (R.running) { e.preventDefault(); e.returnValue = ''; } });
 

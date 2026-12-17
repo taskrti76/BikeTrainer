@@ -33,6 +33,14 @@ Workouts → **+ New** (or **Edit**). Garmin-style blocks:
 
 During a ride: ±5% intensity (screen or Zwift Click) scales the whole workout; Skip jumps to next step.
 
+## ERG vs Gears
+
+Switch at the top of the Ride screen (or key `G`).
+- **ERG**: trainer holds the target watts; cadence doesn't change power. Soft start applies.
+- **Gears**: 24 virtual gears. Resistance = road model (cadence × gear → speed → watts for rolling + air + gradient, using your weight).
+  Click / `← →` shift, `↑ ↓` or ▼▲ buttons change gradient (−10…+20%). Works before Start too. A loaded workout's target is shown as a guide only.
+- Virtual speed and distance are recorded (also in TCX).
+
 ## PC
 
 Same URL in Chrome or Edge (Windows 10/11, needs Bluetooth). Wide layout: tiles in one row, big chart, workout list + editor side by side.
@@ -43,6 +51,10 @@ Workouts and settings are stored per device. Only one device (phone or PC) shoul
 
 Settings → Rider: FTP and weight. W/kg shows on target, live power (3 s average), FTP and last ride.
 Last ride shows avg power / HR / W/kg, kJ, best 1 / 5 / 20 min and an FTP estimate (95% of best 20 min).
+
+## Watch pairing
+
+Fenix: Indoor Bike → Sensors → Add New → pick **ID + lightning bolt** (ANT+ power). Not the trainer icon (watch would try to control resistance), not the Bluetooth "KICKR CORE" entry (Bluetooth busy with the app).
 
 ## Garmin
 

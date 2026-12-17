@@ -18,7 +18,7 @@
   button { font:inherit; cursor:pointer; }
   button:disabled { cursor:default; }
   input, textarea { font:inherit; }
-  .wrap { max-width:1280px; margin:0 auto; padding:0 14px; }
+  .wrap { max-width:2400px; margin:0 auto; padding:0 clamp(10px, 2vw, 36px); }
 
   /* header */
   header { position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--line); }
@@ -52,6 +52,14 @@
   .tgt .big { font-size:68px; color:var(--ac); }
   .tgt .lbl { justify-content:center; }
   .soft { color:var(--warn); font-size:15px; min-height:20px; font-weight:600; }
+  .soft.info2 { color:var(--mu); font-weight:500; }
+  .modebar { margin-bottom:8px; }
+  .modebar .segc { max-width:520px; }
+  .modebar .segc button { padding:9px 6px; font-size:14px; }
+  .gearmode .big { color:var(--ok); }
+  #ride.act { display:flex; flex-direction:column; min-height:calc(100dvh - var(--hh, 60px) - 64px - env(safe-area-inset-bottom) - 12px); }
+  .chartbox { position:relative; flex:1 1 auto; min-height:170px; }
+  .chartbox canvas { position:absolute; inset:0; width:100%; height:100%; }
   .bar { position:absolute; left:0; bottom:0; height:4px; background:var(--ac); width:0; transition:width .25s linear; }
 
   .info { margin:10px 0 6px; color:var(--mu); font-size:14px; display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; }
@@ -136,11 +144,19 @@
     nav button.act { background:var(--card2); }
     .brand { margin-right:16px; order:1; }
     .chips { order:3; }
-    .tiles { grid-template-columns:1.5fr 1fr 1fr 1fr 1fr; gap:10px; }
+    #ride.act { min-height:calc(100dvh - var(--hh, 60px) - 16px); padding-bottom:8px; }
+    .tiles { grid-template-columns:1.5fr 1fr 1fr 1fr 1fr; gap:clamp(8px, 0.8vw, 18px); }
+    .tile { padding:clamp(10px, 1.2vh, 22px) clamp(12px, 1vw, 24px); }
     .tgt { grid-column:auto; text-align:left; } .tgt .lbl { justify-content:space-between; }
-    .tgt .big { font-size:76px; }
-    .big { font-size:52px; }
-    .ctrl { display:grid; grid-template-columns:2fr 1fr 1fr; gap:10px; }
+    /* scale with window: width and height both matter */
+    .big { font-size:clamp(40px, min(3.6vw, 7vh), 130px); }
+    .tgt .big { font-size:clamp(56px, min(5.4vw, 10vh), 190px); }
+    .big small { font-size:clamp(14px, 1.1vw, 26px); }
+    .lbl, .sub { font-size:clamp(12px, 0.85vw, 18px); }
+    .soft { font-size:clamp(14px, 1vw, 22px); }
+    .b.lg { padding:clamp(12px, 1.6vh, 22px); font-size:clamp(16px, 1.1vw, 22px); }
+    .chartbox { min-height:200px; }
+    .ctrl { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:10px; }
     .ctrl .row { margin:0; }
     .keys { display:block; }
     #workouts.act { display:grid; grid-template-columns:minmax(300px, 380px) 1fr; gap:20px; align-items:start; }
@@ -177,9 +193,12 @@
 
 <main class="wrap">
 <section id="ride" class="act">
+  <div class="modebar">
+    <div class="segc" id="modeSeg"><button data-m="erg">ERG · fixed watts</button><button data-m="gears">Gears · you set resistance</button></div>
+  </div>
   <div class="tiles">
-    <div class="tile tgt">
-      <div class="lbl"><span>Target</span><span id="vTargetSub"></span></div>
+    <div class="tile tgt" id="tTarget">
+      <div class="lbl"><span id="vTargetLbl">Target</span><span id="vTargetSub"></span></div>
       <div class="big" id="vTarget">--<small> W</small></div>
       <div class="soft" id="vSoft"></div>
     </div>
@@ -206,9 +225,9 @@
     </div>
   </div>
 
-  <div class="info"><span><b id="vName">Free ride</b></span><span id="vNext"></span><span><b id="vEl">0:00</b> / <span id="vTot">--</span></span></div>
+  <div class="info"><span><b id="vName">Free ride</b></span><span id="vNext"></span><span><span id="vDist"></span> &nbsp;<b id="vEl">0:00</b> / <span id="vTot">--</span></span></div>
   <div class="prog"><div id="vProg"></div></div>
-  <canvas id="cvRide" height="170" data-hd="300"></canvas>
+  <div class="chartbox"><canvas id="cvRide" height="170" data-fill="1"></canvas></div>
 
   <div class="ctrl">
     <div class="row">
@@ -221,6 +240,13 @@
       <button class="b" id="vInt" disabled>100%</button>
       <button class="b" id="btnIntUp">+5%</button>
     </div>
+    <div class="row" id="rowGear">
+      <button class="b" id="btnGearDn">Gear −</button>
+      <button class="b" id="btnGearUp">Gear +</button>
+      <button class="b" id="btnGrDn">▼ 1%</button>
+      <button class="b" id="vGrade" disabled>0%</button>
+      <button class="b" id="btnGrUp">▲ 1%</button>
+    </div>
     <div class="row" id="rowMan">
       <button class="b" id="btnManDn10">−10</button>
       <button class="b" id="btnManDn">−5</button>
@@ -229,7 +255,7 @@
     </div>
   </div>
   <div class="mode" id="vMode"></div>
-  <div class="keys"><kbd>Space</kbd> start / pause &nbsp; <kbd>←</kbd><kbd>→</kbd> −/+ 5% or 5 W &nbsp; <kbd>↑</kbd><kbd>↓</kbd> ±10 W &nbsp; <kbd>S</kbd> skip</div>
+  <div class="keys"><kbd>Space</kbd> start / pause &nbsp; <kbd>←</kbd><kbd>→</kbd> −/+ 5% or 5 W &nbsp; <kbd>↑</kbd><kbd>↓</kbd> ±10 W &nbsp; <kbd>S</kbd> skip &nbsp; <kbd>G</kbd> ERG / gears</div>
 </section>
 
 <section id="workouts">
