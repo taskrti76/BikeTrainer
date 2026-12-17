@@ -20,8 +20,14 @@ const PRESETS = [
   { name: 'Over-unders', text: '10m 40%-70%\n3x(4x(1m 105%; 1m 95%); 5m 50%)\n10m 50%-40%' },
   { name: 'Ramp 100→350 W', text: '5m 100\n20m 100-350\n5m 100' },
 ];
-let workouts = store.get('workouts', null) || PRESETS.slice();
+// stored workouts are { name, tree }; older text ones are converted on load
+let workouts = (store.get('workouts', null) || PRESETS).map(w => {
+  if (w.tree) return w;
+  try { return { name: w.name, tree: textToTree(w.text) }; } catch { return null; }
+}).filter(Boolean);
 const saveWorkouts = () => store.set('workouts', workouts);
+saveWorkouts();
+const KINDS = { warm: ['Warm-up', '#f59e0b'], work: ['Work', '#ef4444'], rec: ['Recovery', '#22c55e'], cool: ['Cool-down', '#3b82f6'] };
 
 const live = { power: null, cad: null, hr: null, dataAt: 0, hrAt: 0 };
 // soft start: hold light load until start cadence, then ramp to target
@@ -29,7 +35,7 @@ let SOFT = Object.assign({ on: true, cad: 70, rate: 20, floor: 40, steps: true }
 const T = { dev: null, cp: null, ok: false, lastSent: null, lastSendAt: 0, q: Promise.resolve(), manualOff: false };
 const H = { dev: null, manualOff: false };
 const R = {
-  name: 'Free ride', text: null, wk: null, t: 0, running: false, paused: false,
+  name: 'Free ride', tree: null, wk: null, t: 0, running: false, paused: false,
   intensity: 100, manualW: store.get('manualW', 150), samples: [], lastTick: performance.now(), lastSample: 0,
 };
 
@@ -39,7 +45,7 @@ const FTMS = 0x1826, CP = 0x2AD9, IBD = 0x2AD2, HRS = 0x180D, HRM = 0x2A37;
 function setChip(id, state, name) {
   const el = $(id);
   el.className = 'chip ' + state;
-  el.lastChild.textContent = name || (id === '#chipHR' ? 'HR' : 'Trainer');
+  el.lastChild.textContent = name || { '#chipHR': 'HR', '#chipClick': 'Click' }[id] || 'Trainer';
 }
 
 function cpWrite(bytes) {
@@ -143,6 +149,110 @@ async function connectHR() {
   } catch (e) { setChip('#chipHR', ''); if (e.name !== 'NotFoundError') alert('HR: ' + e.message); }
 }
 
+// ---------- Zwift Click v1 (reverse-engineered, unencrypted) ----------
+const ZC_SVC = '00000001-19ca-4651-86e5-fa29dcdd09d1';
+const ZC_SVC2 = '0000fc82-0000-1000-8000-00805f9b34fb';   // newer firmware
+const ZC_ASYNC = '00000002-19ca-4651-86e5-fa29dcdd09d1';
+const ZC_RX = '00000003-19ca-4651-86e5-fa29dcdd09d1';      // we write
+const ZC_TX = '00000004-19ca-4651-86e5-fa29dcdd09d1';      // it indicates
+const C = { dev: null, manualOff: false, state: { plus: 1, minus: 1 }, log: [] };
+
+const hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join(' ');
+function clickLog(src, b) {
+  C.log.unshift(new Date().toLocaleTimeString() + ' ' + src + ': ' + hex(b));
+  C.log.length = Math.min(C.log.length, 15);
+  const el = $('#clickLog');
+  if (el) el.textContent = C.log.join('\n');
+}
+
+// protobuf varint fields only (all Click messages use them)
+function pbFields(b, i) {
+  const f = {};
+  while (i < b.length) {
+    const key = b[i++], fn = key >> 3, wt = key & 7;
+    if (wt !== 0) break;
+    let v = 0, sh = 0, x;
+    do { x = b[i++]; v |= (x & 0x7f) << sh; sh += 7; } while (x & 0x80 && i < b.length);
+    f[fn] = v;
+  }
+  return f;
+}
+
+function onClickMsg(dv) {
+  const b = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+  clickLog('async', b);
+  if (b[0] === 0x37) {                       // button status: 0 = pressed, 1 = released
+    const f = pbFields(b, 1);
+    for (const [k, name] of [[1, 'plus'], [2, 'minus']]) {
+      const v = f[k] ?? 0;                   // proto3 omits default 0
+      if (v === 0 && C.state[name] !== 0) clickPress(name);
+      C.state[name] = v;
+    }
+  } else if (b[0] === 0x19) {                // battery
+    const f = pbFields(b, 1);
+    if (f[1] != null) setChip('#chipClick', 'on', 'Click ' + f[1] + '%');
+  }
+}
+
+function clickPress(name) {
+  const d = name === 'plus' ? 1 : -1;
+  if (R.wk) { R.intensity = Math.max(50, Math.min(150, R.intensity + 5 * d)); toast('Intensity ' + R.intensity + '%'); }
+  else { man(10 * d); toast(R.manualW + ' W'); }
+  if (navigator.vibrate) navigator.vibrate(30);
+}
+
+let toastT = 0;
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg; el.style.opacity = 1;
+  clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = 0; }, 1200);
+}
+
+async function setupClick() {
+  setChip('#chipClick', 'connecting', 'Connecting…');
+  const server = await C.dev.gatt.connect();
+  let svc;
+  try { svc = await server.getPrimaryService(ZC_SVC); } catch { svc = await server.getPrimaryService(ZC_SVC2); }
+  const asyncC = await svc.getCharacteristic(ZC_ASYNC);
+  const rx = await svc.getCharacteristic(ZC_RX);
+  asyncC.oncharacteristicvaluechanged = e => onClickMsg(e.target.value);
+  await asyncC.startNotifications();
+  try {
+    const tx = await svc.getCharacteristic(ZC_TX);
+    tx.oncharacteristicvaluechanged = e => {
+      const v = e.target.value; clickLog('tx', new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    };
+    await tx.startNotifications();
+  } catch (e) { clickLog('tx-err', new TextEncoder().encode(e.message)); }
+  await rx.writeValue(new TextEncoder().encode('RideOn'));    // handshake
+  C.state = { plus: 1, minus: 1 };
+  setChip('#chipClick', 'on', 'Click');
+}
+
+async function connectClick() {
+  if (C.dev && C.dev.gatt.connected) {
+    if (!confirm('Disconnect Click?')) return;
+    C.manualOff = true; C.dev.gatt.disconnect(); return;
+  }
+  try {
+    C.dev = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: 'Zwift' }, { manufacturerData: [{ companyIdentifier: 0x094a }] }],
+      optionalServices: [ZC_SVC, ZC_SVC2],
+    });
+    C.manualOff = false;
+    C.dev.addEventListener('gattserverdisconnected', async () => {
+      setChip('#chipClick', '');
+      for (let i = 0; i < 15 && !C.manualOff; i++) {
+        setChip('#chipClick', 'connecting', 'Reconnecting…');
+        await sleep(2000);
+        try { await setupClick(); return; } catch {}
+      }
+      setChip('#chipClick', '');
+    });
+    await setupClick();
+  } catch (e) { setChip('#chipClick', ''); if (e.name !== 'NotFoundError') alert('Click: ' + e.message); }
+}
+
 // ---------- ride engine ----------
 const fresh = (v, at) => (v != null && performance.now() - at < 3000 ? v : null);
 
@@ -192,9 +302,9 @@ function loadWorkout(w) {
   if (R.running && !confirm('Ride in progress. Replace it?')) return false;
   if (R.running) finish(false);
   try {
-    R.wk = w ? parseWorkout(w.text, ftp) : null;
+    R.wk = w ? treeToSteps(w.tree, ftp) : null;
   } catch (e) { alert(e.message); return false; }
-  R.name = w ? w.name : 'Free ride'; R.text = w ? w.text : null;
+  R.name = w ? w.name : 'Free ride'; R.tree = w ? w.tree : null;
   R.t = 0; R.intensity = 100; R.samples = [];
   showTab('ride');
   return true;
@@ -345,22 +455,24 @@ function render(tgt) {
   $('#rowInt').style.display = R.wk ? '' : 'none';
   $('#rowMan').style.display = R.wk ? 'none' : '';
   $('#btnSkip').style.display = R.wk ? '' : 'none';
-  let seg = '--', next = '', cadT = '';
+  let seg = '--', next = '', cadT = '', segLbl = 'Segment left';
   if (R.wk) {
     const k = stepAt(R.t);
     if (k >= 0) {
       const s = R.wk.steps[k];
       seg = fmt(s.start + s.dur - R.t);
+      segLbl = (KINDS[s.kind] || ['Segment'])[0] + ' left';
       if (s.cad) cadT = '· target ' + s.cad;
       const n = R.wk.steps[k + 1];
       if (n) {
         const pw = n.p0 === n.p1 ? Math.round(n.p0 * R.intensity / 100) + ' W'
           : Math.round(n.p0 * R.intensity / 100) + '→' + Math.round(n.p1 * R.intensity / 100) + ' W';
-        next = `Next: ${pw} for ${fmt(n.dur)}${n.cad ? ' @' + n.cad : ''}`;
+        next = `Next: ${(KINDS[n.kind] || [''])[0]} ${pw} for ${fmt(n.dur)}${n.cad ? ' @' + n.cad : ''}`;
       } else next = 'Last segment';
     } else seg = 'done';
   }
   $('#vSeg').textContent = seg;
+  $('#vSegLbl').textContent = segLbl;
   $('#vNext').textContent = next;
   $('#vCadT').textContent = cadT;
   const now = performance.now();
@@ -377,7 +489,7 @@ function renderList() {
   el.innerHTML = '';
   workouts.forEach((w, i) => {
     let info = '';
-    try { const s = workoutStats(parseWorkout(w.text, ftp)); info = `${fmt(s.total)} · avg ${Math.round(s.avg)} W · ${Math.round(s.kj)} kJ`; }
+    try { const s = workoutStats(treeToSteps(w.tree, ftp)); info = `${fmt(s.total)} · avg ${Math.round(s.avg)} W · ${Math.round(s.kj)} kJ`; }
     catch (e) { info = 'Error: ' + e.message; }
     const row = document.createElement('div');
     row.className = 'wk';
@@ -393,34 +505,180 @@ function renderList() {
   });
 }
 
-function openEditor(i) {
-  editIdx = i;
-  const w = i >= 0 ? workouts[i] : { name: '', text: '10m 50%-70%\n4x(5m 95%; 3m 55%)\n10m 50%' };
-  $('#edTitle').textContent = i >= 0 ? 'Edit workout' : 'New workout';
-  $('#edName').value = w.name;
-  $('#edText').value = w.text;
-  $('#editor').hidden = false;
+// ---------- block editor (Garmin-style) ----------
+let ed = null;            // { name, tree } being edited (deep copy)
+let openPath = null;      // path of expanded step, e.g. "1.0"
+
+const clone = o => JSON.parse(JSON.stringify(o));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function nodeAt(path) {
+  const ps = path.split('.').map(Number);
+  let arr = ed.tree, n;
+  for (let i = 0; i < ps.length; i++) { n = arr[ps[i]]; if (i < ps.length - 1) arr = n.items; }
+  return { arr, i: ps[ps.length - 1], n };
+}
+
+function stepSummary(n) {
+  const u = n.unit === '%' ? '% FTP' : ' W';
+  const asW = v => (n.unit === '%' ? ` (${Math.round(v * ftp / 100)} W)` : '');
+  const tg = n.ramp ? `${n.p0} → ${n.p1}${u}` : `${n.p0}${u}${asW(n.p0)}`;
+  return `${fmt(n.dur)} · ${tg}${n.cad ? ' · ' + n.cad + ' rpm' : ''}`;
+}
+
+function repDur(n) {
+  try { return fmt(treeToSteps([n], ftp).total); } catch { return '--'; }
+}
+
+const TOOLS = '<span class="tools"><button data-a="up" aria-label="Move up">↑</button><button data-a="down" aria-label="Move down">↓</button>' +
+  '<button data-a="dup" aria-label="Duplicate">⧉</button><button data-a="del" aria-label="Delete">✕</button></span>';
+
+function seg(field, value, opts) {
+  return `<div class="segc">${opts.map(([v, l]) =>
+    `<button data-a="set" data-f="${field}" data-v="${v}" class="${String(value) === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+}
+
+function stepForm(n) {
+  const m = Math.floor(n.dur / 60), s = n.dur % 60;
+  const unitL = n.unit === '%' ? '% FTP' : 'W';
+  return `<div class="form">
+    ${seg('kind', n.kind, Object.entries(KINDS).map(([k, v]) => [k, v[0]]))}
+    <div class="frow"><span>Duration</span><input data-f="min" type="number" inputmode="numeric" min="0" value="${m}"><span>min</span>
+      <input data-f="sec" type="number" inputmode="numeric" min="0" max="59" value="${s}"><span>s</span></div>
+    ${seg('mode', n.ramp ? 'ramp' : 'steady', [['steady', 'Steady'], ['ramp', 'Ramp']])}
+    ${seg('unit', n.unit, [['W', 'Watts'], ['%', '% FTP']])}
+    <div class="frow"><span>${n.ramp ? 'From' : 'Power'}</span><input data-f="p0" type="number" inputmode="numeric" value="${n.p0}"><span>${unitL}</span></div>
+    ${n.ramp ? `<div class="frow"><span>To</span><input data-f="p1" type="number" inputmode="numeric" value="${n.p1}"><span>${unitL}</span></div>` : ''}
+    <div class="frow"><span>Cadence</span><input data-f="cad" type="number" inputmode="numeric" placeholder="any" value="${n.cad || ''}"><span>rpm</span></div>
+    <button class="b done" data-a="toggle">Done</button>
+  </div>`;
+}
+
+function renderNodes(arr, prefix, depth) {
+  return arr.map((n, i) => {
+    const p = prefix === '' ? String(i) : prefix + '.' + i;
+    if (n.t === 'rep') {
+      return `<div class="rep" data-p="${p}">
+        <div class="rephd"><b>Repeat</b>
+          <button data-a="nminus" aria-label="Fewer">−</button><span class="cnt">${n.n}×</span><button data-a="nplus" aria-label="More">+</button>
+          <span class="mu">${repDur(n)}</span>${TOOLS}</div>
+        <div class="repbody">${renderNodes(n.items, p, depth + 1)}
+          <div class="addrow"><button class="b" data-a="addstep">+ Step</button>${depth < 2 ? '<button class="b" data-a="addrep">+ Repeat</button>' : ''}</div>
+        </div></div>`;
+    }
+    const k = KINDS[n.kind] || KINDS.work, open = openPath === p;
+    return `<div class="st${open ? ' open' : ''}" data-p="${p}" style="border-left-color:${k[1]}">
+      <div class="sthd" data-a="toggle"><div class="stx"><div class="kind" style="color:${k[1]}">${k[0]}</div>
+        <div class="sum">${stepSummary(n)}</div></div>${TOOLS}</div>
+      ${open ? stepForm(n) : ''}</div>`;
+  }).join('');
+}
+
+function renderEditor() {
+  $('#edTree').innerHTML = renderNodes(ed.tree, '', 0) ||
+    '<div class="help" style="padding:12px 0">No steps yet. Add a step or a repeat.</div>';
   previewEditor();
-  $('#editor').scrollIntoView({ behavior: 'smooth' });
 }
 
 function previewEditor() {
   try {
-    const wk = parseWorkout($('#edText').value, ftp);
+    const wk = treeToSteps(ed.tree, ftp);
     const s = workoutStats(wk);
     $('#edErr').textContent = '';
-    $('#edStats').textContent = `${fmt(s.total)} · avg ${Math.round(s.avg)} W · ${Math.round(s.kj)} kJ · ${wk.steps.length} segments`;
+    $('#edStats').textContent = `${fmt(s.total)} · avg ${Math.round(s.avg)} W · ${Math.round(s.kj)} kJ`;
     drawChart($('#cvEd'), wk, null, null);
     return true;
-  } catch (e) { $('#edErr').textContent = e.message; $('#edStats').textContent = ''; return false; }
+  } catch (e) {
+    $('#edErr').textContent = e.message; $('#edStats').textContent = '';
+    const { g, w, h } = sizeCanvas($('#cvEd')); g.clearRect(0, 0, w, h);
+    return false;
+  }
+}
+
+function openEditor(i) {
+  editIdx = i;
+  ed = i >= 0 ? clone(workouts[i]) : { name: '', tree: [newStep('warm'), newRepeat(), newStep('cool')] };
+  openPath = null;
+  $('#edTitle').textContent = i >= 0 ? 'Edit workout' : 'New workout';
+  $('#edName').value = ed.name;
+  $('#wkHome').hidden = true;
+  $('#editor').hidden = false;
+  renderEditor();
+  window.scrollTo(0, 0);
+}
+
+function closeEditor() {
+  $('#editor').hidden = true;
+  $('#wkHome').hidden = false;
+  renderList();
 }
 
 function saveEditor() {
-  if (!previewEditor()) return null;
-  const w = { name: $('#edName').value.trim() || 'Untitled', text: $('#edText').value };
+  if (!previewEditor()) { alert($('#edErr').textContent); return null; }
+  const w = { name: $('#edName').value.trim() || 'Untitled', tree: clone(ed.tree) };
   if (editIdx >= 0) workouts[editIdx] = w; else { workouts.push(w); editIdx = workouts.length - 1; }
-  saveWorkouts(); renderList();
+  saveWorkouts();
   return w;
+}
+
+function edClick(e) {
+  const b = e.target.closest('[data-a]');
+  if (!b) return;
+  const host = b.closest('[data-p]');
+  const p = host ? host.dataset.p : null;
+  const a = b.dataset.a;
+  const { arr, i, n } = p != null ? nodeAt(p) : {};
+  switch (a) {
+    case 'toggle': openPath = openPath === p ? null : p; break;
+    case 'up': if (i > 0) { [arr[i - 1], arr[i]] = [arr[i], arr[i - 1]]; openPath = null; } break;
+    case 'down': if (i < arr.length - 1) { [arr[i + 1], arr[i]] = [arr[i], arr[i + 1]]; openPath = null; } break;
+    case 'dup': arr.splice(i + 1, 0, clone(n)); openPath = null; break;
+    case 'del':
+      if (n.t === 'rep' && !confirm('Delete this repeat and its steps?')) return;
+      arr.splice(i, 1); openPath = null; break;
+    case 'nplus': n.n = Math.min(50, n.n + 1); break;
+    case 'nminus': n.n = Math.max(1, n.n - 1); break;
+    case 'addstep': n.items.push(newStep('work')); openPath = p + '.' + (n.items.length - 1); break;
+    case 'addrep': n.items.push(newRepeat()); openPath = null; break;
+    case 'set': {
+      const f = b.dataset.f, v = b.dataset.v;
+      if (f === 'kind') n.kind = v;
+      if (f === 'mode') {
+        n.ramp = v === 'ramp';
+        if (n.ramp && +n.p1 === +n.p0) n.p1 = +n.p0 + (n.unit === '%' ? 20 : 50);
+      }
+      if (f === 'unit' && n.unit !== v) {
+        const cv = x => (v === '%' ? Math.round(x / ftp * 100) : Math.round(x * ftp / 100));
+        n.p0 = cv(+n.p0); n.p1 = cv(+n.p1); n.unit = v;
+      }
+      break;
+    }
+    default: return;
+  }
+  renderEditor();
+}
+
+function edInput(e) {
+  const inp = e.target, f = inp.dataset.f;
+  if (!f) return;
+  const host = inp.closest('[data-p]');
+  const { n } = nodeAt(host.dataset.p);
+  if (f === 'min' || f === 'sec') {
+    const form = inp.closest('.form');
+    const m = Math.max(0, +form.querySelector('[data-f=min]').value || 0);
+    const s = Math.max(0, +form.querySelector('[data-f=sec]').value || 0);
+    n.dur = Math.round(m * 60 + s);
+  } else if (f === 'p0' || f === 'p1') {
+    n[f] = Math.max(0, +inp.value || 0);
+    if (!n.ramp) n.p1 = n.p0;                 // keep hidden "to" in sync
+  }
+  else if (f === 'cad') n.cad = +inp.value > 0 ? Math.round(+inp.value) : null;
+  host.querySelector('.sum').textContent = stepSummary(n);
+  // refresh repeat durations shown in headers
+  document.querySelectorAll('#edTree .rep').forEach(r => {
+    r.querySelector(':scope > .rephd .mu').textContent = repDur(nodeAt(r.dataset.p).n);
+  });
+  previewEditor();
 }
 
 // ---------- settings / export ----------
@@ -473,6 +731,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b
 
 $('#chipTrainer').onclick = connectTrainer;
 $('#chipHR').onclick = connectHR;
+$('#chipClick').onclick = connectClick;
 $('#btnStart').onclick = start;
 $('#btnStop').onclick = () => finish(true);
 $('#btnSkip').onclick = skip;
@@ -487,21 +746,24 @@ $('#btnNew').onclick = () => openEditor(-1);
 $('#btnImport').onclick = () => $('#fileZwo').click();
 $('#fileZwo').onchange = async e => {
   for (const f of e.target.files) {
-    try { workouts.push(zwoToText(await f.text())); } catch (err) { alert(f.name + ': ' + err.message); }
+    try { workouts.push(zwoToTree(await f.text())); } catch (err) { alert(f.name + ': ' + err.message); }
   }
   saveWorkouts(); renderList(); e.target.value = '';
 };
-$('#edText').oninput = previewEditor;
-$('#edSave').onclick = () => { if (saveEditor()) $('#editor').hidden = true; };
-$('#edRide').onclick = () => { const w = saveEditor(); if (w) { $('#editor').hidden = true; loadWorkout(w); } };
-$('#edCancel').onclick = () => { $('#editor').hidden = true; };
+$('#edTree').addEventListener('click', edClick);
+$('#edTree').addEventListener('input', edInput);
+$('#edAddStep').onclick = () => { ed.tree.push(newStep('work')); openPath = String(ed.tree.length - 1); renderEditor(); };
+$('#edAddRep').onclick = () => { ed.tree.push(newRepeat()); openPath = null; renderEditor(); };
+$('#edSave').onclick = () => { if (saveEditor()) closeEditor(); };
+$('#edRide').onclick = () => { const w = saveEditor(); if (w) { closeEditor(); loadWorkout(w); } };
+$('#edCancel').onclick = () => { if (confirm('Discard changes?')) closeEditor(); };
 
 $('#inFtp').value = ftp;
 $('#btnFtp').onclick = () => {
   const v = +$('#inFtp').value;
   if (!(v >= 50 && v <= 600)) return alert('FTP 50–600 W');
   ftp = v; store.set('ftp', ftp);
-  if (R.text && !R.running) { try { R.wk = parseWorkout(R.text, ftp); } catch {} }
+  if (R.tree && !R.running) { try { R.wk = treeToSteps(R.tree, ftp); } catch {} }
   alert('FTP saved: ' + ftp + ' W' + (R.running ? ' (applies to next ride)' : ''));
 };
 $('#btnTcx').onclick = exportTCX;

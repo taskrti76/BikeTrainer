@@ -22,19 +22,16 @@ After changing files: bump `VERSION` in `sw.js` so the phone picks up the update
 
 Screen stays on during a ride (wake lock). Keep the app in the foreground.
 
-## Workout script
+## Workout builder
 
-```
-10m 40%-70%            # warmup ramp, % of FTP
-3x(12m 90% @90; 4m 55%) # repeats, @ = cadence target (display only)
-5m 200                 # absolute watts
-20m 100-350            # ramp in watts
-8m 55%-40%
-```
-Items: newline, `;` or `,`. Durations `1h`, `10m`, `45s`, `1m30s`. Repeats nest.
-`.zwo` files (Zwift workouts, e.g. from whatsonzwift.com) import and convert to this format.
+Workouts → **+ New** (or **Edit**). Garmin-style blocks:
+- **Step**: type (Warm-up / Work / Recovery / Cool-down), duration, Steady or Ramp, Watts or % FTP, optional cadence target.
+- **Repeat**: N× a group of steps; repeats can hold other repeats.
+- ↑ ↓ move, ⧉ duplicate, ✕ delete. Chart + duration / avg W / kJ update live.
 
-During a ride: ±5% intensity scales the whole workout; Skip jumps to next segment.
+`.zwo` files (Zwift workouts, e.g. from whatsonzwift.com) import as blocks. Old text workouts convert automatically.
+
+During a ride: ±5% intensity (screen or Zwift Click) scales the whole workout; Skip jumps to next step.
 
 ## Garmin
 
