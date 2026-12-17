@@ -65,16 +65,17 @@ Fenix: Indoor Bike → Sensors → Add New → pick **ID + lightning bolt** (ANT
 
 ## World (3D routes)
 
-- **World** tab: 24 routes on 15 terrains (spruce/leaf/autumn forest, desert, red canyon, alpine pass with switchbacks, tunnels, sea cliffs, gravel, farmland, winter, volcanic, tropical lagoon, savanna, Mediterranean, lakeside). Filter by terrain.
-- **Random route**: pick terrain, profile (flat/rolling/hilly/climb), length, seed (same seed = same route), tunnels, switchbacks, gravel.
-- **Ghosts 0–5**: each rides a set % of your FTP. *Adapt to me* = how much they ease off when you drop back and push when you pass, so the group stays together.
-- **Drafting**: riding close behind someone cuts your air drag (up to about −33% right on a wheel, fading to 0 at ~12 m). Ghosts draft too.
-- Resistance comes from gradient × *Gradient feel* % + your virtual gear + drafting. Click/←→ shift, Space start/pause, V camera, Esc exit.
-- *Preview without trainer*: ride the world at set watts, to look around.
-- Quality: Medium is default on phone; use Low if it stutters.
+- **World** tab: 24 routes on 15 terrains, plus a random route generator (terrain, profile, length, seed, tunnels, switchbacks, gravel).
+- **Import GPX**: ride a real route's distance and elevation (Garmin Connect / Strava / Komoot course export). Scenery uses the terrain picked in Random route (Any = picked by altitude).
+- Routes have villages (houses, church, street lamps, side road), river bridges, gorge viaducts, lakes, wind farms, lighthouses, boats, cows/sheep, km posts, signs (5 km, km to go, 1 km flag, summit banners) and spectators on climbs and at the finish.
+- **Time of day**: Auto (clock), Morning, Midday, Sunset, Night (lit windows, street lamps, bike headlight, stars). **Weather**: Auto, Clear, Cloudy, Fog, Rain, Snow.
+- **Ghosts 0-5** at a set % of FTP, adapting to you. **Drafting** cuts air drag up to about −33% right on a wheel.
+- **Map**: shaded terrain, forests, water, contour lines, route coloured by gradient, km markers, villages. Tap the ride map to zoom (700 m / 1.8 km / whole route).
+- **Graphics**: High = shadows + longest view; Medium is the phone default. *Keep it smooth* lowers resolution, then shadows, grass, distant trees, view distance to stay above ~30 fps, and raises them again when there is headroom. Rendering is capped at 60 fps. *Show FPS* shows the live frame rate.
+- Keys: Space start/pause, ←/→ shift, V camera, Esc exit.
 
 ## Files
 
 - `index.html` UI · `app.js` Bluetooth + ride engine · `workout.js` script parser + .zwo import
-- `routes.js` route + terrain generator · `world.js` 3D renderer, rider, ghosts, drafting · `vendor/three.module.min.js` three.js r170 (MIT)
+- `routes.js` routes, terrain, rivers/lakes/villages, GPX · `world.js` 3D renderer, riders, ghosts, drafting, weather · `props.js` 3D models · `map.js` + `mapworker.js` map · `vendor/three.module.min.js` three.js r170 (MIT)
 - `sw.js` offline cache · `manifest.webmanifest` + icons: installable app

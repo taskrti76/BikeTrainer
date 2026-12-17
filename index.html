@@ -195,8 +195,13 @@
   .rcard canvas { width:100%; height:42px; display:block; }
   .bchip { display:inline-flex; align-items:center; gap:5px; } .bchip i { width:9px; height:9px; border-radius:3px; display:inline-block; }
   .wselname { font-size:20px; font-weight:700; }
-  .wprev { display:grid; grid-template-columns:120px 1fr; gap:8px; margin-top:8px; }
-  .wprev canvas { width:100%; height:110px; background:var(--bg); border-radius:10px; display:block; }
+  .wprev { display:grid; grid-template-columns:1fr; gap:8px; margin-top:8px; }
+  .wprev canvas { width:100%; height:90px; background:var(--bg); border-radius:10px; display:block; }
+  .wprev #wMap { height:300px; }
+  .wfeat { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; } .wfeat span { font-size:12px; padding:3px 8px; border-radius:99px; background:var(--card2); color:var(--tx2, #A9B1C2); }
+  .gpxrow { display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap; } .gpxrow .help { margin:0; }
+  #hMap { cursor:pointer; pointer-events:auto; }
+  .hfps { position:absolute; left:12px; bottom:96px; font:600 11px Inter, system-ui, sans-serif; color:#fff; background:rgba(10,12,16,.55); padding:3px 7px; border-radius:6px; display:none; }
   .wform { display:grid; grid-template-columns:1fr 1fr; gap:8px 12px; }
   .wform label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--mu); }
   .wform label.chk { flex-direction:row; align-items:center; gap:8px; color:var(--tx); }
@@ -255,7 +260,7 @@
     .htl { top:86px; } .htr { width:140px; top:86px; } .hmap { height:96px !important; } .hriders { display:none; } .hmap { height:110px; }
     .hbot { flex-wrap:wrap; } .hprof { flex:1 1 100%; order:-1; height:64px; } .hgrade { min-width:80px; } .hgrade b { font-size:26px; }
     .hctl { flex:1; } .hctl .btn.go { flex:1; } .hdraft { top:192px; }
-    .wform { grid-template-columns:1fr; } .wprev { grid-template-columns:90px 1fr; }
+    .wform { grid-template-columns:1fr; } .wprev #wMap { height:240px; } .hfps { bottom:250px; }
   }
   @media (min-width: 1100px) { .wgrid { grid-template-columns:minmax(0,1fr) 420px; align-items:start; } .wright { position:sticky; top:70px; display:flex; flex-direction:column; gap:12px; } }
   @media (max-width: 1099px) { .wright { display:flex; flex-direction:column; gap:12px; } }
@@ -420,6 +425,7 @@
           <h2>Selected route</h2>
           <div class="wselname" id="wSelName">—</div>
           <div class="help" id="wSelInfo"></div>
+          <div class="wfeat" id="wFeat"></div>
           <div class="wprev"><canvas id="wMap"></canvas><canvas id="wProf"></canvas></div>
         </div>
         <div class="scard">
@@ -434,6 +440,7 @@
             <label class="chk"><input type="checkbox" id="rGravel"> Gravel road</label>
           </div>
           <div class="row"><button class="b" id="rGen">Generate random route</button></div>
+          <div class="gpxrow"><button class="b" id="rGpx">Import GPX…</button><input type="file" id="rGpxFile" accept=".gpx,application/gpx+xml" hidden><span class="help" id="rGpxMsg">Ride a real route's distance and climbs. Scenery uses the terrain above.</span></div>
         </div>
         <div class="scard">
           <h2>Ghost riders</h2>
@@ -446,7 +453,11 @@
         <div class="scard">
           <h2>Ride</h2>
           <label class="set">Gradient difficulty <span><input type="range" id="wDiff" min="25" max="100" step="5"> <b id="wDiffV"></b></span></label>
-          <label class="set">Graphics <select id="wQual"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+          <label class="set">Time of day <select id="wTod"><option value="auto">Auto (clock)</option><option value="morning">Morning</option><option value="day">Midday</option><option value="evening">Sunset</option><option value="night">Night</option></select></label>
+          <label class="set">Weather <select id="wWeather"><option value="auto">Auto</option><option value="clear">Clear</option><option value="cloudy">Cloudy</option><option value="fog">Fog</option><option value="rain">Rain</option><option value="snow">Snow</option></select></label>
+          <label class="set">Graphics <select id="wQual"><option value="high">High (shadows)</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+          <label class="set">Keep it smooth (auto quality) <input type="checkbox" id="wAuto"></label>
+          <label class="set">Show FPS <input type="checkbox" id="wFps"></label>
           <label class="set">Preview without trainer <input type="checkbox" id="wDemo"></label>
           <label class="set">Preview power (W) <input type="number" id="wDemoW" inputmode="numeric" min="50" max="600"></label>
           <div class="help">Resistance follows the gradient, your gear and drafting, as in Gears mode. Click / ← → shift.</div>
@@ -476,6 +487,7 @@
         <div class="hbox hmap"><canvas id="hMap"></canvas></div>
       </div>
       <div class="hdraft" id="hDraft"></div>
+      <div class="hfps" id="hFps"></div>
       <div class="hmsg" id="hMsg"></div>
       <div class="hbot">
         <div class="hbox hgrade"><span>Gradient</span><b class="num" id="hGrade">0.0%</b></div>

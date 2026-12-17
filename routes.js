@@ -234,6 +234,7 @@ function selfClear(X, Z, SW, N) {
 
 // ---------- route builder ----------
 export function buildRoute(def) {
+  if (def.gpx) return buildGpxRoute(def);
   const B = BIOMES[def.biome] || BIOMES.spruce;
   const r = mulberry32((def.seed * 7919 + 13) | 0);
   const L = Math.max(2000, def.km * 1000), ds = 2, N = Math.floor(L / ds) + 1;
@@ -362,7 +363,88 @@ export function buildRoute(def) {
     noise: makeNoise(def.seed * 3 + 1), noise2: makeNoise(def.seed * 5 + 2),
   };
   buildIndex(route);
+  addFeatures(route);
   return route;
+}
+
+// ---------- GPX routes ----------
+// def.gpx = flat [x, z, e, ...] in metres, ~10 m apart (made by gpxToDef)
+function buildGpxRoute(def) {
+  const B = BIOMES[def.biome] || BIOMES.spruce, P = def.gpx, n = P.length / 3;
+  const cum = new Float64Array(n);
+  for (let k = 1; k < n; k++) cum[k] = cum[k - 1] + Math.hypot(P[k * 3] - P[k * 3 - 3], P[k * 3 + 1] - P[k * 3 - 2]);
+  const ds = 2, L = cum[n - 1], N = Math.max(2, Math.floor(L / ds) + 1);
+  const X = new Float64Array(N), Z = new Float64Array(N), E = new Float32Array(N), H = new Float32Array(N);
+  let k = 0;
+  for (let i = 0; i < N; i++) {
+    const s = i * ds;
+    while (k < n - 2 && cum[k + 1] < s) k++;
+    const t = clamp((s - cum[k]) / ((cum[k + 1] - cum[k]) || 1), 0, 1);
+    X[i] = P[k * 3] + (P[k * 3 + 3] - P[k * 3]) * t;
+    Z[i] = P[k * 3 + 1] + (P[k * 3 + 4] - P[k * 3 + 1]) * t;
+    E[i] = P[k * 3 + 2] + (P[k * 3 + 5] - P[k * 3 + 2]) * t;
+  }
+  // smooth the line a little (GPS jitter) and the elevation more (barometer noise)
+  const sm = (A, w) => { const o = new Float64Array(A.length); let acc = 0, c = 0; const m = A.length;
+    for (let i = -w; i < m; i++) { if (i + w < m) { acc += A[i + w]; c++; } if (i - w - 1 >= 0) { acc -= A[i - w - 1]; c--; } if (i >= 0) o[i] = acc / c; } return o; };
+  const Xs = sm(X, 4), Zs = sm(Z, 4), Es = sm(E, 20);
+  for (let i = 0; i < N; i++) { X[i] = Xs[i]; Z[i] = Zs[i]; E[i] = Es[i]; }
+  let prev = 0;
+  for (let i = 0; i < N; i++) {
+    const a = Math.max(0, i - 2), b = Math.min(N - 1, i + 2);
+    let h = Math.atan2(Z[b] - Z[a], X[b] - X[a]);
+    if (i) { while (h - prev > Math.PI) h -= 2 * Math.PI; while (h - prev < -Math.PI) h += 2 * Math.PI; }
+    H[i] = prev = h;
+  }
+  let minE = Infinity, maxE = -Infinity;
+  for (let i = 0; i < N; i++) { minE = Math.min(minE, E[i]); maxE = Math.max(maxE, E[i]); }
+  const G = new Float32Array(N);
+  for (let i = 0; i < N; i++) { const a = Math.max(0, i - 5), b = Math.min(N - 1, i + 5); G[i] = clamp((E[b] - E[a]) / ((b - a) * ds) * 100, -25, 25); }
+  let gain = 0;
+  for (let i = 1; i < N; i++) if (E[i] > E[i - 1]) gain += E[i] - E[i - 1];
+  const water = B.water ? { level: minE - (B.water.depth || 20), color: B.water.color, side: B.water.side, drop: B.water.drop } : null;
+  const route = {
+    def, name: def.name || 'GPX route', biome: B, gravel: def.gravel || B.road === 'gravel', N, ds, length: (N - 1) * ds,
+    X, Z, E, H, G, T: new Uint8Array(N), SW: new Uint8Array(N), tunnels: [], water, minE, maxE, gain,
+    maxGrade: Math.max(...Array.from(G).map(Math.abs)),
+    snowLine: B.snowAll ? -1e9 : B.snow ? Math.max(maxE + 60, 2300) : 1e9,
+    noise: makeNoise(def.seed * 3 + 1), noise2: makeNoise(def.seed * 5 + 2), gpx: true,
+  };
+  buildIndex(route);
+  addFeatures(route);
+  return route;
+}
+
+// parse GPX text -> route definition (points every ~10 m, local metres, north up)
+export function gpxToDef(text, opts = {}) {
+  const pts = [];
+  const re = /<(?:trkpt|rtept)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:trkpt|rtept)>)/g;
+  let m;
+  while ((m = re.exec(text))) {
+    const lat = parseFloat((/lat\s*=\s*["']([^"']+)/.exec(m[1]) || [])[1]), lon = parseFloat((/lon\s*=\s*["']([^"']+)/.exec(m[1]) || [])[1]);
+    const ele = m[2] ? parseFloat((/<ele>\s*([^<]+)<\/ele>/.exec(m[2]) || [])[1]) : NaN;
+    if (isFinite(lat) && isFinite(lon)) pts.push([lat, lon, ele]);
+  }
+  if (pts.length < 2) throw new Error('No track points found in this GPX file');
+  const lat0 = pts[0][0], lon0 = pts[0][1], kx = Math.cos(lat0 * Math.PI / 180) * 111320, kz = 110540;
+  let lastE = 0;
+  const xyz = pts.map(([la, lo, e]) => { if (isFinite(e)) lastE = e; return [(lo - lon0) * kx, -(la - lat0) * kz, isFinite(e) ? e : NaN]; });
+  // fill missing elevation
+  const firstE = (xyz.find(p => isFinite(p[2])) || [0, 0, 300])[2];
+  let pe = firstE; for (const p of xyz) { if (!isFinite(p[2])) p[2] = pe; pe = p[2]; }
+  const out = [xyz[0][0], xyz[0][1], xyz[0][2]];
+  let acc = 0;
+  for (let k = 1; k < xyz.length; k++) {
+    const d = Math.hypot(xyz[k][0] - out[out.length - 3], xyz[k][1] - out[out.length - 2]);
+    if (d >= 10 || k === xyz.length - 1) { if (d > 0.5) out.push(Math.round(xyz[k][0] * 10) / 10, Math.round(xyz[k][1] * 10) / 10, Math.round(xyz[k][2] * 10) / 10); }
+  }
+  let len = 0; for (let k = 3; k < out.length; k += 3) len += Math.hypot(out[k] - out[k - 3], out[k + 1] - out[k - 2]);
+  if (len < 500) throw new Error('Track is shorter than 500 m');
+  const name = (/<name>\s*(?:<!\[CDATA\[)?([^<\]]+)/.exec(text) || [])[1];
+  let maxE = -Infinity; for (let k = 2; k < out.length; k += 3) maxE = Math.max(maxE, out[k]);
+  let biome = opts.biome && opts.biome !== 'any' ? opts.biome : maxE > 1500 ? 'alpine' : maxE > 700 ? 'spruce' : 'leaf';
+  let h = 7; for (let k = 0; k < out.length; k += 31) h = (h * 31 + Math.round(out[k] * 7)) | 0;
+  return { name: (name || opts.name || 'GPX route').trim().slice(0, 60), biome, seed: Math.abs(h) % 1000000 || 1, km: Math.round(len / 100) / 10, profile: 'gpx', gpx: out };
 }
 
 // ---------- nearest-point index ----------
@@ -457,11 +539,317 @@ export function terrainAt(R, x, z, info) {
     if (ad < 17.5) h = er - 6;              // wide cut so terrain never pokes into the tube
     else h = Math.max(h, er + 28 + n.fbm(x / 60, z / 60) * 8 - Math.max(0, ad - 60) * 0.4);
   }
+  // villages: flatten the side roads
+  const F = R.F;
+  if (F) {
+    for (const v of F.villages) {
+      const dx = x - v.x, dz = z - v.z;
+      if (dx * dx + dz * dz > (v.len + 30) ** 2) continue;
+      const t = dx * v.dx + dz * v.dz, dp = Math.abs(dx * -v.dz + dz * v.dx), at = Math.abs(t);
+      if (at > v.len + 10 || dp > 16 || at < 7) continue;
+      const ht = er + ((t > 0 ? v.h1 : v.h0) - er) * Math.min(1, at / v.len);
+      h = ht - 0.05 + (h - ht + 0.05) * smooth(4.5, 14, dp) * (1 - smooth(4, 10, at) * 0) ;
+    }
+    // rivers and gorges
+    if (F.rivers.length) {
+      const rv = riverNear(R, x, z);
+      if (rv) {
+        const k = rv.kind === 'gorge' ? 2.8 : 0.33;
+        const bed = rv.s - (rv.kind === 'gorge' ? 1.6 : 1.4);
+        h = Math.min(h, bed + Math.max(0, rv.dr - rv.w * 0.5) * k);
+        if (info) { info.river = rv; }
+      }
+    }
+    for (const L of F.lakes) {
+      const dx = x - L.x, dz = z - L.z, d2 = dx * dx + dz * dz;
+      if (d2 > (L.r * 1.4 + 40) ** 2) continue;
+      const d = Math.sqrt(d2), rr = lakeR(L, dx, dz);
+      if (d < rr) h = Math.min(h, L.level - 0.6 - L.depth * (1 - (d / rr) ** 2));
+      else h = Math.min(h, L.level + 0.35 + (d - rr) * 0.3);
+    }
+  }
   if (info) {
     info.ad = ad; info.d = d; info.i = i; info.rel = h - er; info.tunnel = inTunnel;
     info.forest = n.fbm(x / 380 + 7, z / 380 - 3, 3) + 0.15 * n2(x / 60, z / 60) - (B.forest || 0) * -1;
   }
   return h;
+}
+
+// ---------- features ----------
+const VILLAGE_NAMES = ['Lipnik', 'Brezovica', 'Javorje', 'Smrekovec', 'Hrastje', 'Bukovje', 'Gozdnik', 'Jelovec', 'Borje', 'Topolje',
+  'Vrbje', 'Dobrava', 'Podgora', 'Zagorje', 'Ravnice', 'Studenec', 'Polje', 'Kostanjevec', 'Javornik', 'Lesično', 'Breg', 'Gorica'];
+const FEAT = {
+  spruce: { lakes: 2, rivers: 1, gorge: 0.5, villages: 1, animals: 'cow' },
+  leaf: { lakes: 1, rivers: 1, villages: 1, animals: 'sheep' },
+  autumn: { lakes: 1, rivers: 1, villages: 1, animals: 'cow' },
+  desert: {},
+  canyon: { gorge: 0.9 },
+  alpine: { lakes: 1, rivers: 1, gorge: 0.8, villages: 1, animals: 'cow' },
+  coast: { villages: 1, lighthouse: 1, turbines: 6, boats: 8, gorge: 0.4, gulls: true },
+  gravel: { lakes: 1, rivers: 1, villages: 1, turbines: 5, animals: 'sheep' },
+  farmland: { lakes: 1, rivers: 1, villages: 2, turbines: 8, animals: 'cow' },
+  winter: { lakes: 1, rivers: 1, villages: 1, frozen: true },
+  volcanic: {},
+  tropical: { villages: 1, lighthouse: 1, boats: 6, gulls: true },
+  savanna: { turbines: 4 },
+  mediterranean: { villages: 1, lighthouse: 1, boats: 8, gorge: 0.5, animals: 'sheep', gulls: true },
+  lakeside: { rivers: 1, villages: 1, boats: 6, gorge: 0.5, animals: 'cow' },
+};
+export { FEAT };
+
+function lakeR(L, dx, dz) {
+  const a = (Math.atan2(dz, dx) / (Math.PI * 2) + 1) * 32, i = Math.floor(a), t = a - i;
+  return L.rt[i % 32] * (1 - t) + L.rt[(i + 1) % 32] * t;
+}
+
+// nearest river point: {s: surface height, w: width, dr: distance, kind}
+const RV = { s: 0, w: 0, dr: 0, kind: '', j: 0, r: 0 };
+function riverNear(R, x, z) {
+  const F = R.F, C = 32, cx = Math.floor(x / C), cz = Math.floor(z / C);
+  let best = null, bd = Infinity;
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+    const arr = F.rhash.get((cx + a) * 100003 + cz + b); if (!arr) continue;
+    for (let k = 0; k < arr.length; k += 2) {
+      const rv = F.rivers[arr[k]], j = arr[k + 1], dx = rv.X[j] - x, dz = rv.Z[j] - z, dd = dx * dx + dz * dz;
+      if (dd < bd) { bd = dd; best = arr[k] * 1e6 + j; }
+    }
+  }
+  if (best === null) return null;
+  const ri = Math.floor(best / 1e6), j = best % 1e6, rv = F.rivers[ri];
+  // refine on the two segments around j
+  let dr = Math.sqrt(bd), s = rv.S[j], w = rv.W[j];
+  for (const j2 of [j - 1, j + 1]) {
+    if (j2 < 0 || j2 >= rv.n) continue;
+    const ax = rv.X[j], az = rv.Z[j], bx = rv.X[j2], bz = rv.Z[j2], vx = bx - ax, vz = bz - az, l2 = vx * vx + vz * vz;
+    const t = clamp(((x - ax) * vx + (z - az) * vz) / l2, 0, 1), px = ax + vx * t - x, pz = az + vz * t - z, d = Math.hypot(px, pz);
+    if (d < dr) { dr = d; s = rv.S[j] + (rv.S[j2] - rv.S[j]) * t; w = rv.W[j] + (rv.W[j2] - rv.W[j]) * t; }
+  }
+  const reach = rv.kind === 'gorge' ? w * 0.5 + 30 : w * 0.5 + 16;
+  if (dr > reach) return null;
+  RV.s = s; RV.w = w; RV.dr = dr; RV.kind = rv.kind; RV.j = j; RV.r = ri;
+  return RV;
+}
+
+// water surface at (x, z) given terrain height h: {level, kind} or null
+const WA = { level: 0, kind: '' };
+export function waterAt(R, x, z, h) {
+  if (R.water && h < R.water.level) { WA.level = R.water.level; WA.kind = 'sea'; return WA; }
+  const F = R.F; if (!F) return null;
+  for (const L of F.lakes) {
+    if (h >= L.level) continue;
+    const dx = x - L.x, dz = z - L.z;
+    if (dx * dx + dz * dz < (lakeR(L, dx, dz) * 1.05 + 4) ** 2) { WA.level = L.level; WA.kind = L.frozen ? 'ice' : 'lake'; return WA; }
+  }
+  if (F.rivers.length) {
+    const rv = riverNear(R, x, z);
+    if (rv && h < rv.s && rv.dr < rv.w * 0.5 + 3) { WA.level = rv.s; WA.kind = F.frozen ? 'ice' : 'river'; return WA; }
+  }
+  return null;
+}
+
+function addFeatures(R) {
+  const B = R.biome, def = R.def, fd = FEAT[B.id] || {}, r = mulberry32((def.seed * 4241 + 99) | 0);
+  const F = { lakes: [], rivers: [], villages: [], bridges: [], turbines: [], boats: [], summits: [], lighthouse: null, rhash: new Map(), frozen: !!fd.frozen, animals: fd.animals || null, gulls: !!fd.gulls };
+  const N = R.N, L = R.length, occ = new Uint8Array(N);
+  const mark = (a, b) => { for (let i = Math.max(0, a); i <= Math.min(N - 1, b); i++) occ[i] = 1; };
+  const free = (a, b) => { if (a < 150 || b > N - 150) return false; for (let i = a; i <= b; i++) if (occ[i]) return false; return true; };
+  for (const [a, b] of R.tunnels) mark(a - 200, b + 200);
+  for (let i = 0; i < N; i++) if (R.SW[i]) occ[i] = 1;
+  mark(0, 300); mark(N - 300, N - 1);
+  const straight = (i, w = 25) => i - w >= 0 && i + w < N && Math.abs(R.H[i + w] - R.H[i - w]) < 0.35;
+  const pick = (pred, margin, tries = 200) => {
+    for (let t = 0; t < tries; t++) { const i = 300 + Math.floor(r() * (N - 600)); if (straight(i) && free(i - margin, i + margin) && pred(i, t)) return i; }
+    return -1;
+  };
+  R.F = F;   // terrainAt reads features as they are added
+  const nz = makeNoise(def.seed * 13 + 5);
+
+  // summits (for signs)
+  for (let i = 300; i < N - 50; i += 25) {
+    const a = Math.max(0, i - 750), b = Math.min(N - 1, i + 400);
+    let mx = -Infinity, mn = Infinity; for (let k = a; k <= b; k += 5) { mx = Math.max(mx, R.E[k]); if (k <= i) mn = Math.min(mn, R.E[k]); }
+    if (R.E[i] >= mx - 0.01 && R.E[i] - mn > 60 && (!F.summits.length || i - F.summits[F.summits.length - 1].i > 1000)) F.summits.push({ i, e: R.E[i] });
+  }
+
+  // villages (first: they like gentle road)
+  const nv = fd.villages ? Math.max(1, Math.round(fd.villages * L / 9000)) : 0;
+  for (let k = 0; k < nv; k++) {
+    const i = pick(i => Math.abs(R.G[i]) < 4 && Math.abs(R.G[i + 60]) < 5 && Math.abs(R.G[i - 60]) < 5, 160);
+    if (i < 0) break;
+    mark(i - 160, i + 160);
+    const h = R.H[i] + Math.PI / 2 + (r() - 0.5) * 0.5, dx = Math.cos(h), dz = Math.sin(h), len = 130;
+    const v = { i, x: R.X[i], z: R.Z[i], dx, dz, len, name: VILLAGE_NAMES[Math.floor(r() * VILLAGE_NAMES.length)], half: 110 + r() * 90, h0: 0, h1: 0, houses: [], church: null, pier: null };
+    const e = R.E[i];
+    v.h1 = clamp(terrainAt(R, v.x + dx * len, v.z + dz * len), e - 12, e + 12);
+    v.h0 = clamp(terrainAt(R, v.x - dx * len, v.z - dz * len), e - 12, e + 12);
+    if (R.water) { if (R.water.side * Math.sign(dx * -Math.sin(R.H[i]) + dz * Math.cos(R.H[i])) > 0) { v.h1 = Math.max(v.h1, e - 3); v.h0 = Math.max(v.h0, e - 3); } }
+    F.villages.push(v);
+  }
+
+  // rivers and gorges crossing the road
+  const crossings = [];
+  const nr = fd.rivers ? Math.max(1, Math.round(fd.rivers * L / 12000)) : 0;
+  for (let k = 0; k < nr; k++) crossings.push('river');
+  if (fd.gorge && def.profile !== 'flat' && L > 9000 && r() < fd.gorge) crossings.push('gorge');
+  for (const kind of crossings) {
+    const valley = i => { let mn = Infinity; for (let k = i - 100; k <= i + 100; k += 10) mn = Math.min(mn, R.E[k]); return R.E[i] <= mn + 1.5; };
+    const i = pick((i, t) => kind === 'gorge' || t > 120 || valley(i), 220);
+    if (i < 0) continue;
+    mark(i - 220, i + 220);
+    const D = kind === 'gorge' ? 30 + r() * 28 : 0;
+    const dir = R.H[i] + Math.PI / 2 + (r() - 0.5) * 0.5, ux = Math.cos(dir), uz = Math.sin(dir);
+    const side = [];
+    const NR = { i: 0, d: 0, dist: 0 };
+    for (const sg of [1, -1]) {
+      const arr = [];
+      for (let t = 8; t <= 1600; t += 8) {
+        const m = 70 * nz(t / 260 + sg * 3, 1.7 + F.rivers.length) * smooth(0, 160, t);
+        const x = R.X[i] + ux * t * sg - uz * m, z = R.Z[i] + uz * t * sg + ux * m;
+        nearest(R, x, z, NR);
+        if (t > 60 && NR.dist < (kind === 'gorge' ? 45 : 32)) break;
+        arr.push([x, z, t * sg]);
+      }
+      side.push(arr);
+    }
+    const pts = [...side[1].reverse(), [R.X[i], R.Z[i], 0], ...side[0]];
+    const n = pts.length;
+    if (n < 30) continue;
+    const X = new Float64Array(n), Z = new Float64Array(n), S = new Float32Array(n), W = new Float32Array(n);
+    const w0 = kind === 'gorge' ? 7 : B.id === 'alpine' ? 7 + r() * 3 : 9 + r() * 7;
+    for (let j = 0; j < n; j++) {
+      X[j] = pts[j][0]; Z[j] = pts[j][1];
+      const t = Math.abs(pts[j][2]), h0 = terrainAt(R, X[j], Z[j]);
+      let s = h0 - (kind === 'gorge' ? D : 2.2);
+      const atRoad = R.E[i] - (kind === 'gorge' ? D : 5);
+      s = s * smooth(25, 110, t) + atRoad * (1 - smooth(25, 110, t));
+      if (R.water) s = Math.max(s, R.water.level + 0.15);
+      S[j] = s;
+      const ends = Math.min(j, n - 1 - j) * 8;
+      W[j] = w0 * clamp(ends / 160, 0.25, 1);
+    }
+    // smooth the surface along the river
+    const S2 = new Float32Array(n);
+    for (let j = 0; j < n; j++) { let a = 0, c = 0; for (let q = -6; q <= 6; q++) { const jj = j + q; if (jj >= 0 && jj < n) { a += S[jj]; c++; } } S2[j] = a / c; }
+    const ci = side[1].length;
+    const rv = { kind, n, X, Z, S: S2, W, ci, i, D };
+    F.rivers.push(rv);
+    const ri = F.rivers.length - 1;
+    for (let j = 0; j < n; j++) {
+      const key = Math.floor(X[j] / 32) * 100003 + Math.floor(Z[j] / 32);
+      let a = F.rhash.get(key); if (!a) F.rhash.set(key, a = []); a.push(ri, j);
+    }
+    // bridge span where the ground drops away below the road
+    let a = i, b = i;
+    while (a > i - 120 && terrainAt(R, R.X[a], R.Z[a]) < R.E[a] - 0.7) a--;
+    while (b < i + 120 && terrainAt(R, R.X[b], R.Z[b]) < R.E[b] - 0.7) b++;
+    F.bridges.push({ i0: a - 3, i1: b + 3, kind, ri });
+  }
+
+  // lakes
+  const nl = fd.lakes ? Math.max(1, Math.round(fd.lakes * L / 15000)) : 0;
+  for (let k = 0; k < nl; k++) {
+    for (let t = 0; t < 60; t++) {
+      const i = 300 + Math.floor(r() * (N - 600));
+      let sd = r() < 0.5 ? 1 : -1;
+      if (R.water && sd === R.water.side) sd = -sd;
+      const rl = 45 + r() * 90, off = rl + 45 + r() * 170;
+      const cx = R.X[i] - Math.sin(R.H[i]) * off * sd, cz = R.Z[i] + Math.cos(R.H[i]) * off * sd;
+      const NR = nearest(R, cx, cz, {});
+      if (NR.dist < rl * 1.3 + 30) continue;
+      if (F.lakes.some(o => Math.hypot(o.x - cx, o.z - cz) < o.r + rl + 80)) continue;
+      if (F.rivers.length && riverNear(R, cx, cz)) continue;
+      const rt = new Float32Array(32);
+      for (let q = 0; q < 32; q++) { const a = q / 32 * Math.PI * 2; rt[q] = rl * (1 + 0.28 * nz(Math.cos(a) * 1.4 + k * 9, Math.sin(a) * 1.4 + 4)); }
+      let lv = Infinity;
+      for (let q = 0; q < 24; q++) { const a = q / 24 * Math.PI * 2, rr = rt[Math.round(q * 32 / 24) % 32]; for (const f of [1.1, 1.3]) lv = Math.min(lv, terrainAt(R, cx + Math.cos(a) * rr * f, cz + Math.sin(a) * rr * f)); }
+      const lake = { x: cx, z: cz, r: rl, rt, level: lv - 0.7, depth: 3 + r() * 5, frozen: !!fd.frozen };
+      if (R.water && lake.level < R.water.level + 2) continue;
+      if (terrainAt(R, cx, cz) > lake.level + 60) continue;
+      F.lakes.push(lake);
+      break;
+    }
+  }
+
+  // wind turbines on high ground
+  if (fd.turbines) {
+    const cand = [];
+    for (let t = 0; t < 140; t++) {
+      const i = Math.floor(r() * N), sd = R.water ? -R.water.side : r() < 0.5 ? 1 : -1, off = 260 + r() * 700;
+      const x = R.X[i] - Math.sin(R.H[i]) * off * sd, z = R.Z[i] + Math.cos(R.H[i]) * off * sd;
+      const h = terrainAt(R, x, z);
+      if (waterAt(R, x, z, h) || nearest(R, x, z, {}).dist < 200) continue;
+      cand.push({ x, z, h, rot: r() * 6.28, sc: 0.9 + r() * 0.25, score: h - R.E[i] + r() * 20 });
+    }
+    cand.sort((a, b) => b.score - a.score);
+    const want = Math.round(fd.turbines * Math.max(1, L / 15000));
+    for (const c of cand) { if (F.turbines.length >= want) break; if (F.turbines.every(o => Math.hypot(o.x - c.x, o.z - c.z) > 170)) F.turbines.push(c); }
+  }
+
+  // lighthouse on the shore
+  if (fd.lighthouse && R.water) {
+    for (let t = 0; t < 40 && !F.lighthouse; t++) {
+      const i = 600 + Math.floor(r() * (N - 1200)), nx = -Math.sin(R.H[i]) * R.water.side, nz2 = Math.cos(R.H[i]) * R.water.side;
+      let last = null;
+      for (let d = 40; d < 500; d += 8) {
+        const x = R.X[i] + nx * d, z = R.Z[i] + nz2 * d, h = terrainAt(R, x, z);
+        if (h < R.water.level + 2.5) { if (last && last.d > 50) F.lighthouse = last; break; }
+        last = { x, z, h, d };
+      }
+    }
+  }
+
+  // boats
+  if (fd.boats && R.water) {
+    for (let s = 800; s < L && F.boats.length < 30; s += 1100 + r() * 600) {
+      const i = Math.floor(s / R.ds), off = 140 + r() * 600;
+      const x = R.X[i] - Math.sin(R.H[i]) * off * R.water.side, z = R.Z[i] + Math.cos(R.H[i]) * off * R.water.side;
+      if (terrainAt(R, x, z) < R.water.level - 2.5) F.boats.push({ x, z, level: R.water.level, rot: r() * 6.28, sail: r() < 0.6, ph: r() * 6 });
+    }
+  }
+  for (const lk of F.lakes) if (!lk.frozen && lk.r > 60 && r() < 0.8) F.boats.push({ x: lk.x + (r() - 0.5) * lk.r * 0.5, z: lk.z + (r() - 0.5) * lk.r * 0.5, level: lk.level, rot: r() * 6.28, sail: false, ph: r() * 6, small: true });
+
+  // village houses, church, pier (after rivers and lakes so houses stay dry)
+  for (const v of F.villages) {
+    const rv = mulberry32(v.i * 31 + def.seed);
+    const ok = (x, z) => { const h = terrainAt(R, x, z); return !waterAt(R, x, z, h - 1.5) && Math.abs(h - R.E[nearest(R, x, z, {}).i]) < 9; };
+    const n = -Math.sin(R.H[v.i]), m = Math.cos(R.H[v.i]);
+    for (let s = -v.half; s < v.half; s += 17 + rv() * 10) {
+      const i = clamp(v.i + Math.round(s / R.ds), 0, N - 1), hn = R.H[i];
+      for (const sd of [-1, 1]) {
+        if (R.water && sd === R.water.side && rv() < 0.7) continue;
+        if (rv() < 0.2) continue;
+        for (const row of [0, 1]) {
+          if (row && rv() < 0.55) continue;
+          const off = (row ? 38 + rv() * 14 : 15 + rv() * 9) * sd;
+          const x = R.X[i] - Math.sin(hn) * off, z = R.Z[i] + Math.cos(hn) * off;
+          if (Math.abs(((x - v.x) * -v.dz + (z - v.z) * v.dx)) < 13 && Math.abs((x - v.x) * v.dx + (z - v.z) * v.dz) < v.len) continue;
+          if (!ok(x, z)) continue;
+          v.houses.push({ x, z, rot: Math.PI / 2 - hn + (sd > 0 ? Math.PI : 0) + (rv() - 0.5) * 0.25, s: 6 + rv() * 3, i, row, sd });
+        }
+      }
+    }
+    // houses along the side road
+    for (const sg of [1, -1]) for (let t = 30; t < v.len - 10; t += 20 + rv() * 10) for (const sd of [-1, 1]) {
+      if (rv() < 0.35) continue;
+      const x = v.x + v.dx * t * sg - v.dz * 13 * sd, z = v.z + v.dz * t * sg + v.dx * 13 * sd;
+      if (nearest(R, x, z, {}).dist < 16 || !ok(x, z)) continue;
+      v.houses.push({ x, z, rot: -Math.atan2(v.dz, v.dx) + (sd > 0 ? 0 : Math.PI), s: 6 + rv() * 3, side: true });
+    }
+    // church on a corner
+    for (const sd of [1, -1]) {
+      const x = v.x + v.dx * 30 * sd + Math.cos(R.H[v.i]) * 26, z = v.z + v.dz * 30 * sd + Math.sin(R.H[v.i]) * 26;
+      if (ok(x, z) && nearest(R, x, z, {}).dist > 14) { v.church = { x, z, rot: Math.PI / 2 - R.H[v.i] }; break; }
+    }
+    if (v.church) v.houses = v.houses.filter(hs => Math.hypot(hs.x - v.church.x, hs.z - v.church.z) > 20);
+    // pier for seaside villages
+    if (R.water) {
+      const nx = n * R.water.side, nzz = m * R.water.side;
+      for (let d = 20; d < 400; d += 5) {
+        const x = v.x + nx * d, z = v.z + nzz * d;
+        if (terrainAt(R, x, z) < R.water.level + 0.3) { v.pier = { x, z, dx: nx, dz: nzz, len: 45, level: R.water.level }; break; }
+      }
+    }
+  }
 }
 
 // vertex colour for terrain
@@ -491,6 +879,9 @@ export function groundColor(R, x, z, h, slope, info) {
   if (B.snowAll) c = mix(c, B._rock, smooth(1.0, 1.6, slope) * 0.8);
   // beach
   if (R.water && B._sand) c = mix(c, B._sand, 1 - smooth(R.water.level + 1, R.water.level + 5, h));
+  // lake and river shores
+  if (info.river && info.river.dr < info.river.w * 0.5 + 4 && R.F && info.river.kind !== 'gorge') c = mix(c, [0.55, 0.5, 0.4], 0.5);
+  if (info.river && info.river.kind === 'gorge' && slope > 1.2) c = mix(c, B._rock, 0.8);
   // road shoulder
   if (!info.tunnel && info.ad < 5.5) c = mix(c, R.gravel ? [0.55, 0.45, 0.32] : [0.5, 0.48, 0.42], 0.35);
   const j = 1 + v2 * 0.06;

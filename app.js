@@ -994,7 +994,7 @@ ${pts}
 // ---------- World mode (3D routes, ghosts) ----------
 let WMOD = null, WORLD = null, WROUTE = null, WSEL = null, prevMode = 'gears', wInit = false, wFilter = 'all';
 const GHOST_COLORS = ['#60A5FA', '#A78BFA', '#2DD4BF', '#F472B6', '#FACC15'];
-const WSET = Object.assign({ ghosts: [70, 80], adapt: 50, difficulty: 100, quality: matchMedia('(pointer: coarse)').matches ? 'medium' : 'high', demo: false, demoW: 200, sel: 0 },
+const WSET = Object.assign({ ghosts: [70, 80], adapt: 50, difficulty: 100, quality: matchMedia('(pointer: coarse)').matches ? 'medium' : 'high', demo: false, demoW: 200, sel: 0, tod: 'auto', weather: 'auto', auto: true, fps: false },
   store.get('wset', {}));
 const saveW = () => store.set('wset', WSET);
 const routeCache = new Map();
@@ -1052,6 +1052,17 @@ function drawSel() {
   $('#wSelName').textContent = R.name;
   $('#wSelInfo').textContent = `${B.name} · ${(R.length / 1000).toFixed(1)} km · +${Math.round(R.gain)} m · max ${R.maxGrade.toFixed(1)}%` +
     (R.tunnels.length ? ` · ${R.tunnels.length} tunnel${R.tunnels.length > 1 ? 's' : ''}` : '') + (R.gravel ? ' · gravel' : '');
+  const F = R.F, tags = [];
+  if (F) {
+    if (F.villages.length) tags.push(F.villages.map(v => v.name).join(', '));
+    const br = F.bridges.filter(b => b.kind === 'river').length, vi = F.bridges.filter(b => b.kind === 'gorge').length;
+    if (br) tags.push(br === 1 ? 'river bridge' : br + ' river bridges'); if (vi) tags.push('gorge viaduct');
+    if (F.lakes.length) tags.push(F.lakes.length === 1 ? (F.frozen ? 'frozen lake' : 'lake') : F.lakes.length + ' lakes');
+    if (F.turbines.length) tags.push('wind farm'); if (F.lighthouse) tags.push('lighthouse'); if (F.boats.length) tags.push('boats');
+    if (F.animals) tags.push(F.animals === 'cow' ? 'cows' : 'sheep'); if (F.summits.length) tags.push(F.summits.length === 1 ? 'summit' : F.summits.length + ' summits');
+    if (R.gpx) tags.unshift('GPX');
+  }
+  $('#wFeat').innerHTML = tags.map(t => `<span>${t.replace(/[<&]/g, '')}</span>`).join('');
   requestAnimationFrame(() => { WMOD.drawMap($('#wMap'), R); WMOD.drawProfile($('#wProf'), R, null, [], { pad: 4 }); });
 }
 
@@ -1083,6 +1094,23 @@ function wireWorldForm() {
   bindRange('#wDiff', 'difficulty', v => v + '%');
   $('#wQual').value = WSET.quality; $('#wQual').onchange = () => { WSET.quality = $('#wQual').value; saveW(); };
   $('#wDemo').checked = WSET.demo; $('#wDemo').onchange = () => { WSET.demo = $('#wDemo').checked; saveW(); };
+  for (const [id, key] of [['#wTod', 'tod'], ['#wWeather', 'weather']]) { $(id).value = WSET[key]; $(id).onchange = () => { WSET[key] = $(id).value; saveW(); }; }
+  for (const [id, key] of [['#wAuto', 'auto'], ['#wFps', 'fps']]) { $(id).checked = WSET[key]; $(id).onchange = () => { WSET[key] = $(id).checked; saveW(); }; }
+  $('#rGpx').onclick = () => $('#rGpxFile').click();
+  $('#rGpxFile').onchange = async () => {
+    const f = $('#rGpxFile').files[0]; if (!f) return;
+    try {
+      const def = WMOD.gpxToDef(await f.text(), { biome: $('#rBiome').value, name: f.name.replace(/\.gpx$/i, '') });
+      WSEL = def; WSET.custom = def;
+      try { saveW(); } catch { WSET.custom = null; }
+      [...$('#wRoutes').children].forEach(c => c.classList.remove('sel'));
+      $('#rGpxMsg').textContent = `Loaded ${def.name}: ${def.km} km.`;
+      drawSel();
+      $('#wSel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch (e) { $('#rGpxMsg').textContent = 'Could not read GPX: ' + e.message; }
+    $('#rGpxFile').value = '';
+  };
+  $('#hMap').onclick = () => { WMOD.cycleMapZoom($('#hMap')); };
   $('#wDemoW').value = WSET.demoW; $('#wDemoW').onchange = () => { WSET.demoW = Math.max(50, Math.min(600, +$('#wDemoW').value || 200)); saveW(); };
   $('#rKm').oninput = () => { $('#rKmV').textContent = $('#rKm').value + ' km'; };
   $('#rDice').onclick = () => { $('#rSeed').value = (Math.random() * 1e6) | 0; };
@@ -1118,6 +1146,7 @@ async function startWorld() {
   try {
     WORLD = new WMOD.World($('#wCanvas'), WROUTE, {
       quality: WSET.quality, ftp, weight: weight || 75, difficulty: WSET.difficulty, adapt: WSET.adapt / 100,
+      tod: resolveTod(), weather: resolveWeather(WROUTE), autoQuality: WSET.auto,
       ghosts: WSET.ghosts.map((p, k) => ({ pct: p, color: GHOST_COLORS[k], name: 'Ghost ' + (k + 1) })),
       getInput: () => {
         const p = fresh(live.power, live.dataAt), c = fresh(live.cad, live.dataAt);
@@ -1137,6 +1166,20 @@ async function startWorld() {
   $('#hRoute').textContent = WROUTE.name;
   const noData = !T.ok && !WSET.demo;
   showHudMsg(noData ? 'No trainer connected. Turn on "Preview without trainer" to ride with set watts, or connect the Kickr.' : 'Press Start (or Space) to roll out', noData ? 6000 : 2500);
+}
+
+function resolveTod() {
+  if (WSET.tod !== 'auto') return WSET.tod;
+  const h = new Date().getHours() + new Date().getMinutes() / 60;
+  return h >= 5 && h < 9 ? 'morning' : h >= 9 && h < 17 ? 'day' : h >= 17 && h < 20.5 ? 'evening' : 'night';
+}
+function resolveWeather(R) {
+  if (WSET.weather !== 'auto') return WSET.weather;
+  const id = R.biome.id, r = (R.def.seed * 9301 + 49297) % 233280 / 233280;
+  if (id === 'winter') return r < 0.6 ? 'snow' : 'clear';
+  if (['spruce', 'lakeside', 'alpine'].includes(id)) return r < 0.12 ? 'fog' : r < 0.3 ? 'cloudy' : 'clear';
+  if (['leaf', 'autumn', 'gravel', 'farmland'].includes(id)) return r < 0.12 ? 'rain' : r < 0.3 ? 'cloudy' : 'clear';
+  return 'clear';
 }
 
 let hudMsgT = 0;
@@ -1188,6 +1231,8 @@ function worldHud(st) {
   $('#hGrade').textContent = (g >= 0 ? '' : '−') + Math.abs(g).toFixed(1) + '%';
   $('#hGrade').style.color = g < 3 ? '#34D399' : g < 6 ? '#FACC15' : g < 9 ? '#FB923C' : '#F87171';
   $('#hGear').textContent = G.gear + 1;
+  const fe = $('#hFps');
+  if (WSET.fps) { fe.style.display = 'block'; fe.textContent = `${Math.round(st.fps)} fps${st.level ? ' · auto −' + st.level : ''}`; } else fe.style.display = 'none';
   const lab = !R.running ? 'Start' : R.paused ? 'Resume' : 'Pause';
   if ($('#hStart').textContent !== lab) $('#hStart').textContent = lab;
   const dr = $('#hDraft');
