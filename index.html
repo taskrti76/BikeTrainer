@@ -3,55 +3,109 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f1115">
+<meta name="theme-color" content="#0d0f14">
 <title>ERG Trainer</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <style>
-  :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --tx:#e8eaf0; --mu:#8b92a3; --ac:#4f9dff; --ok:#3ecf8e; --bad:#ff5c5c; }
+  :root {
+    --bg:#0d0f14; --card:#161a22; --card2:#1c212b; --line:#272d39; --tx:#eceef3; --mu:#8a92a4;
+    --ac:#4f9dff; --ok:#3ecf8e; --bad:#ff5c5c; --warn:#f5a524; --r:14px;
+  }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--tx); font:15px/1.4 system-ui, sans-serif; padding-bottom:70px; }
-  header { display:flex; gap:8px; padding:10px 12px; align-items:center; flex-wrap:wrap; }
-  header h1 { font-size:17px; margin:0 auto 0 0; }
-  .chip { border:1px solid var(--line); background:var(--card); color:var(--tx); border-radius:99px; padding:6px 12px; font-size:13px; }
-  .chip .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--mu); margin-right:6px; }
-  .chip.on .dot { background:var(--ok); } .chip.connecting .dot { background:orange; }
-  nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:var(--card); border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+  html, body { margin:0; background:var(--bg); color:var(--tx); }
+  body { font:15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding-bottom:calc(64px + env(safe-area-inset-bottom)); }
+  button { font:inherit; cursor:pointer; }
+  button:disabled { cursor:default; }
+  input, textarea { font:inherit; }
+  .wrap { max-width:1280px; margin:0 auto; padding:0 14px; }
+
+  /* header */
+  header { position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--line); }
+  header .wrap { display:flex; align-items:center; gap:8px; padding-top:10px; padding-bottom:10px; flex-wrap:wrap; }
+  .brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:17px; margin-right:auto; }
+  .brand img { width:26px; height:26px; border-radius:7px; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; }
+  .chip { border:1px solid var(--line); background:var(--card); color:var(--tx); border-radius:99px; padding:6px 12px; font-size:13px; white-space:nowrap; }
+  .chip:hover { border-color:#3a4252; }
+  .chip .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--mu); margin-right:6px; vertical-align:1px; }
+  .chip.on .dot { background:var(--ok); box-shadow:0 0 6px var(--ok); } .chip.connecting .dot { background:var(--warn); }
+
+  /* nav: bottom bar on phone, tabs in header on desktop */
+  nav { position:fixed; bottom:0; left:0; right:0; z-index:6; display:flex; background:var(--card); border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
   nav button { flex:1; background:none; border:0; color:var(--mu); padding:14px 0; font-size:14px; }
   nav button.act { color:var(--ac); font-weight:600; }
-  section { display:none; padding:0 12px; } section.act { display:block; }
-  .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
-  .lbl { color:var(--mu); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
-  .big { font-size:44px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; }
-  .big small { font-size:16px; color:var(--mu); font-weight:400; }
-  .tgt { grid-column:span 2; text-align:center; } .tgt .big { font-size:64px; color:var(--ac); }
-  .info { margin:8px 0; color:var(--mu); font-size:14px; display:flex; justify-content:space-between; gap:8px; }
+
+  #banner { display:none; background:#5a1e1e; padding:10px 14px; font-size:14px; }
+  section { display:none; padding-top:12px; } section.act { display:block; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--mu); margin:18px 0 8px; font-weight:600; }
+  h2:first-child { margin-top:4px; }
+
+  /* tiles */
+  .tiles { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:10px 12px; min-width:0; position:relative; overflow:hidden; }
+  .lbl { color:var(--mu); font-size:12px; text-transform:uppercase; letter-spacing:.05em; display:flex; justify-content:space-between; gap:6px; }
+  .big { font-size:44px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.05; white-space:nowrap; }
+  .big small { font-size:15px; color:var(--mu); font-weight:500; }
+  .sub { color:var(--mu); font-size:13px; font-variant-numeric:tabular-nums; min-height:18px; }
+  .tgt { grid-column:span 2; text-align:center; }
+  .tgt .big { font-size:68px; color:var(--ac); }
+  .tgt .lbl { justify-content:center; }
+  .soft { color:var(--warn); font-size:15px; min-height:20px; font-weight:600; }
+  .bar { position:absolute; left:0; bottom:0; height:4px; background:var(--ac); width:0; transition:width .25s linear; }
+
+  .info { margin:10px 0 6px; color:var(--mu); font-size:14px; display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; }
   .info b { color:var(--tx); }
-  canvas { width:100%; display:block; background:var(--card); border-radius:12px; border:1px solid var(--line); }
+  .prog { height:6px; background:var(--card2); border-radius:99px; overflow:hidden; margin:4px 0 10px; }
+  .prog div { height:100%; width:0; background:linear-gradient(90deg, var(--ac), #7cb7ff); transition:width .25s linear; }
+  canvas { width:100%; display:block; background:var(--card); border-radius:var(--r); border:1px solid var(--line); }
+
+  /* buttons */
   .row { display:flex; gap:8px; margin:8px 0; }
   .row > * { flex:1; }
-  button.b { background:var(--card); color:var(--tx); border:1px solid var(--line); border-radius:10px; padding:12px; font-size:15px; }
-  button.p { background:var(--ac); border-color:var(--ac); color:#fff; font-weight:600; }
-  button.d { color:var(--bad); }
-  input, textarea { width:100%; background:var(--card); color:var(--tx); border:1px solid var(--line); border-radius:10px; padding:10px; font:inherit; }
-  textarea { font-family:ui-monospace, monospace; min-height:160px; }
-  .wk { display:flex; align-items:center; gap:8px; padding:10px 0; border-bottom:1px solid var(--line); }
-  .wk .n { flex:1; } .wk .n div { color:var(--mu); font-size:13px; }
-  .wk button { padding:8px 10px; }
-  .err { color:var(--bad); font-size:13px; min-height:18px; }
-  .help { color:var(--mu); font-size:13px; } .help code { color:var(--tx); }
-  #banner { display:none; background:#5a1e1e; padding:10px 12px; font-size:14px; }
-  h2 { font-size:15px; margin:16px 0 8px; }
+  .b { background:var(--card); color:var(--tx); border:1px solid var(--line); border-radius:11px; padding:12px; font-size:15px; }
+  .b:hover:not(:disabled) { background:var(--card2); }
+  .b.p { background:var(--ac); border-color:var(--ac); color:#fff; font-weight:600; }
+  .b.p:hover { filter:brightness(1.08); background:var(--ac); }
+  .b.d { color:var(--bad); }
+  .b.lg { padding:16px; font-size:17px; }
+  kbd { font:11px ui-monospace, monospace; border:1px solid var(--line); border-bottom-width:2px; border-radius:5px; padding:1px 5px; color:var(--mu); }
+  .keys { color:var(--mu); font-size:12px; text-align:center; margin:6px 0; display:none; }
+
+  input, textarea { width:100%; background:var(--card); color:var(--tx); border:1px solid var(--line); border-radius:10px; padding:10px; }
+  input:focus { outline:2px solid var(--ac); outline-offset:-1px; }
+  .err { color:var(--bad); font-size:13px; }
+  .help { color:var(--mu); font-size:13px; } .help p { margin:6px 0; } .help code { color:var(--tx); }
+
+  /* workout list */
+  .wk { display:grid; grid-template-columns:1fr auto auto auto; grid-template-areas:"n n n n" "c r e d"; align-items:center; gap:6px 8px;
+    padding:10px 12px; background:var(--card); border:1px solid var(--line); border-radius:12px; margin:6px 0; }
+  .wk.sel { border-color:var(--ac); box-shadow:0 0 0 1px var(--ac) inset; }
+  .wk .n { grid-area:n; min-width:0; } .wk .n span { font-weight:600; } .wk .n div { color:var(--mu); font-size:13px; }
+  .wk button { padding:8px 13px; }
+  .wk canvas { grid-area:c; width:100%; height:34px; border:0; background:none; border-radius:0; }
+
+  /* settings */
+  .cards { display:grid; gap:12px; }
+  .scard { background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:12px 14px; }
+  .scard h2 { margin-top:2px; }
+  .set { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:8px 0; }
+  .set input[type=number] { width:100px; text-align:center; } .set input[type=checkbox] { width:22px; height:22px; accent-color:var(--ac); }
+  .stat { display:flex; gap:16px; flex-wrap:wrap; margin:6px 0; }
+  .stat div { font-size:13px; color:var(--mu); } .stat b { display:block; font-size:20px; color:var(--tx); }
+  pre.log { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:8px; font-size:11px; white-space:pre-wrap; min-height:40px; max-height:180px; overflow:auto; margin:8px 0 0; }
+
   /* block editor */
-  .sticky { position:sticky; top:0; z-index:3; background:var(--bg); padding:8px 0 2px; }
+  .sticky { position:sticky; top:58px; z-index:3; background:var(--bg); padding:8px 0 2px; }
   .st { background:var(--card); border:1px solid var(--line); border-left:5px solid; border-radius:10px; margin:6px 0; }
   .sthd { display:flex; align-items:center; gap:6px; padding:9px 8px 9px 10px; cursor:pointer; }
+  .sthd:hover { background:var(--card2); border-radius:0 10px 10px 0; }
   .stx { flex:1; min-width:0; }
   .kind { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
   .sum { font-variant-numeric:tabular-nums; }
   .tools { display:flex; gap:2px; }
   .tools button, .rephd > button { background:none; border:1px solid var(--line); color:var(--tx); border-radius:8px; width:34px; height:34px; font-size:15px; padding:0; }
+  .tools button:hover, .rephd > button:hover { background:var(--card2); }
   .tools button[data-a=del] { color:var(--bad); }
   .rep { border:1px dashed #4b5563; border-radius:12px; margin:8px 0; padding:4px 6px 6px; background:rgba(255,255,255,.02); }
   .rephd { display:flex; align-items:center; gap:6px; padding:4px 2px; }
@@ -67,51 +121,113 @@
   .frow { display:flex; align-items:center; gap:8px; } .frow span:first-child { width:72px; color:var(--mu); }
   .frow input { width:84px; padding:8px; text-align:center; } .frow span { color:var(--mu); font-size:14px; }
   .done { padding:9px; }
+  .empty { color:var(--mu); text-align:center; padding:40px 10px; border:1px dashed var(--line); border-radius:var(--r); }
+
   #toast { position:fixed; top:40%; left:50%; transform:translate(-50%,-50%); background:rgba(79,157,255,.95); color:#fff;
     font-size:32px; font-weight:700; padding:14px 26px; border-radius:16px; opacity:0; transition:opacity .25s; pointer-events:none; z-index:9; }
-  pre.log { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px; font-size:11px; white-space:pre-wrap; min-height:40px; }
-  .soft { color:orange; font-size:15px; min-height:20px; font-weight:600; }
-  .set { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:6px 0; }
-  .set input[type=number] { width:90px; } .set input[type=checkbox] { width:22px; height:22px; }
+
+  /* -------- desktop -------- */
+  @media (min-width: 900px) {
+    body { padding-bottom:20px; }
+    nav { position:static; order:2; background:none; border:0; padding:0; flex:none; gap:4px; margin-right:auto; }
+    nav button { flex:none; padding:8px 14px; border-radius:9px; }
+    nav button:hover { background:var(--card); color:var(--tx); }
+    nav button.act { background:var(--card2); }
+    .brand { margin-right:16px; order:1; }
+    .chips { order:3; }
+    .tiles { grid-template-columns:1.5fr 1fr 1fr 1fr 1fr; gap:10px; }
+    .tgt { grid-column:auto; text-align:left; } .tgt .lbl { justify-content:space-between; }
+    .tgt .big { font-size:76px; }
+    .big { font-size:52px; }
+    .ctrl { display:grid; grid-template-columns:2fr 1fr 1fr; gap:10px; }
+    .ctrl .row { margin:0; }
+    .keys { display:block; }
+    #workouts.act { display:grid; grid-template-columns:minmax(300px, 380px) 1fr; gap:20px; align-items:start; }
+    #workouts:not(.editing) #editorEmpty { display:block; }
+    #workouts #wkHome { display:block !important; position:sticky; top:70px; max-height:calc(100vh - 90px); overflow:auto; }
+    .cards { grid-template-columns:1fr 1fr; }
+    .cards .wide { grid-column:span 2; }
+  }
+  #editorEmpty { display:none; }
+  @media (max-width: 899px) {
+    #workouts.editing #wkHome { display:none; }
+    .ctrl .row { margin:8px 0; }
+  }
 </style>
 </head>
 <body>
-<div id="banner">Web Bluetooth not available. Open in Chrome on Android over https.</div>
+<div id="banner">Web Bluetooth not available. Use Chrome or Edge (Android, Windows, Mac) over https.</div>
 <header>
-  <h1>ERG Trainer</h1>
-  <button class="chip" id="chipTrainer"><span class="dot"></span><span>Trainer</span></button>
-  <button class="chip" id="chipHR"><span class="dot"></span><span>HR</span></button>
-  <button class="chip" id="chipClick"><span class="dot"></span><span>Click</span></button>
+  <div class="wrap">
+    <div class="brand"><img src="icon-192.png" alt="">ERG Trainer</div>
+    <nav>
+      <button data-tab="ride" class="act">Ride</button>
+      <button data-tab="workouts">Workouts</button>
+      <button data-tab="settings">Settings</button>
+    </nav>
+    <div class="chips">
+      <button class="chip" id="chipTrainer"><span class="dot"></span><span>Trainer</span></button>
+      <button class="chip" id="chipHR"><span class="dot"></span><span>HR</span></button>
+      <button class="chip" id="chipClick"><span class="dot"></span><span>Click</span></button>
+    </div>
+  </div>
 </header>
 <div id="toast"></div>
 
+<main class="wrap">
 <section id="ride" class="act">
-  <div class="grid">
-    <div class="card tgt"><div class="lbl">Target</div><div class="big" id="vTarget">--<small> W</small></div><div class="soft" id="vSoft"></div></div>
-    <div class="card"><div class="lbl">Power</div><div class="big" id="vPower">--<small> W</small></div></div>
-    <div class="card"><div class="lbl">Cadence <span id="vCadT"></span></div><div class="big" id="vCad">--<small> rpm</small></div></div>
-    <div class="card"><div class="lbl">Heart rate</div><div class="big" id="vHR">--<small> bpm</small></div></div>
-    <div class="card"><div class="lbl" id="vSegLbl">Segment left</div><div class="big" id="vSeg">--</div></div>
+  <div class="tiles">
+    <div class="tile tgt">
+      <div class="lbl"><span>Target</span><span id="vTargetSub"></span></div>
+      <div class="big" id="vTarget">--<small> W</small></div>
+      <div class="soft" id="vSoft"></div>
+    </div>
+    <div class="tile">
+      <div class="lbl"><span>Power</span><span>3 s</span></div>
+      <div class="big" id="vPower">--<small> W</small></div>
+      <div class="sub" id="vPowerSub"></div>
+    </div>
+    <div class="tile">
+      <div class="lbl"><span>Cadence</span></div>
+      <div class="big" id="vCad">--<small> rpm</small></div>
+      <div class="sub" id="vCadT"></div>
+    </div>
+    <div class="tile">
+      <div class="lbl"><span>Heart rate</span></div>
+      <div class="big" id="vHR">--<small> bpm</small></div>
+      <div class="sub" id="vHRSub"></div>
+    </div>
+    <div class="tile">
+      <div class="lbl"><span id="vSegLbl">Step left</span></div>
+      <div class="big" id="vSeg">--</div>
+      <div class="sub" id="vSegSub"></div>
+      <div class="bar" id="vSegBar"></div>
+    </div>
   </div>
-  <div class="info"><span id="vName">Free ride</span><span><b id="vEl">0:00</b> / <span id="vTot">--</span></span></div>
-  <div class="info"><span id="vNext"></span></div>
-  <canvas id="cvRide" height="150"></canvas>
-  <div class="row">
-    <button class="b p" id="btnStart">Start</button>
-    <button class="b" id="btnSkip">Skip ⏭</button>
-    <button class="b d" id="btnStop">Stop</button>
+
+  <div class="info"><span><b id="vName">Free ride</b></span><span id="vNext"></span><span><b id="vEl">0:00</b> / <span id="vTot">--</span></span></div>
+  <div class="prog"><div id="vProg"></div></div>
+  <canvas id="cvRide" height="170" data-hd="300"></canvas>
+
+  <div class="ctrl">
+    <div class="row">
+      <button class="b p lg" id="btnStart">Start</button>
+      <button class="b lg" id="btnSkip">Skip ⏭</button>
+      <button class="b d lg" id="btnStop">Stop</button>
+    </div>
+    <div class="row" id="rowInt">
+      <button class="b" id="btnIntDn">−5%</button>
+      <button class="b" id="vInt" disabled>100%</button>
+      <button class="b" id="btnIntUp">+5%</button>
+    </div>
+    <div class="row" id="rowMan">
+      <button class="b" id="btnManDn10">−10</button>
+      <button class="b" id="btnManDn">−5</button>
+      <button class="b" id="btnManUp">+5</button>
+      <button class="b" id="btnManUp10">+10 W</button>
+    </div>
   </div>
-  <div class="row" id="rowInt">
-    <button class="b" id="btnIntDn">−5%</button>
-    <button class="b" id="vInt" disabled>100%</button>
-    <button class="b" id="btnIntUp">+5%</button>
-  </div>
-  <div class="row" id="rowMan">
-    <button class="b" id="btnManDn10">−10 W</button>
-    <button class="b" id="btnManDn">−5</button>
-    <button class="b" id="btnManUp">+5</button>
-    <button class="b" id="btnManUp10">+10 W</button>
-  </div>
+  <div class="keys"><kbd>Space</kbd> start / pause &nbsp; <kbd>←</kbd><kbd>→</kbd> −/+ 5% or 5 W &nbsp; <kbd>↑</kbd><kbd>↓</kbd> ±10 W &nbsp; <kbd>S</kbd> skip</div>
 </section>
 
 <section id="workouts">
@@ -125,11 +241,13 @@
     <div id="wkList"></div>
   </div>
 
+  <div id="editorEmpty" class="empty">Pick a workout to edit, or create a new one.</div>
+
   <div id="editor" hidden>
     <h2 id="edTitle">Edit workout</h2>
     <input id="edName" placeholder="Workout name">
     <div class="sticky">
-      <canvas id="cvEd" height="90"></canvas>
+      <canvas id="cvEd" height="110" data-hd="150"></canvas>
       <div class="info"><span id="edStats"></span><span class="err" id="edErr"></span></div>
     </div>
     <div id="edTree"></div>
@@ -147,34 +265,48 @@
 </section>
 
 <section id="settings">
-  <h2>FTP</h2>
-  <div class="row"><input id="inFtp" type="number" inputmode="numeric" min="50" max="600"><button class="b" id="btnFtp">Save</button></div>
-  <h2>Soft start ("auto gearbox")</h2>
-  <label class="set">Enabled <input type="checkbox" id="sOn"></label>
-  <label class="set">Start cadence (rpm) <input type="number" id="sCad" inputmode="numeric"></label>
-  <label class="set">Start load (% of target) <input type="number" id="sFloor" inputmode="numeric"></label>
-  <label class="set">Ramp speed (W/s) <input type="number" id="sRate" inputmode="numeric"></label>
-  <label class="set">Also ramp interval jumps <input type="checkbox" id="sSteps"></label>
-  <div class="row"><button class="b" id="btnSoft">Save soft start</button></div>
-  <div class="help">Light load until you reach start cadence, then watts climb at ramp speed. Nearly stopping (below half the start cadence) drops back to light load.</div>
-  <h2>Zwift Click</h2>
-  <div class="help">Tap the Click chip, then press a button on the Click to wake it. In a workout +/− change intensity ±5%, in free ride ±10 W. Close Zwift / Companion first. If buttons do nothing, send a screenshot of this log after pressing + and −.</div>
-  <pre class="log" id="clickLog"></pre>
-  <h2>Last ride</h2>
-  <div class="info" id="lastInfo">None</div>
-  <div class="row"><button class="b" id="btnTcx">Export TCX</button></div>
-  <div class="help">
-    <p><b>Garmin:</b> best is to record on the watch itself: start Indoor Bike on the Fenix, pair the Kickr as power sensor over ANT+. The watch saves HR, power and cadence and syncs to Garmin Connect. Then you don't need TCX (importing it as well would duplicate the ride).</p>
-    <p><b>HR in this app:</b> Fenix → hold UP → Watch Sensors → Wrist Heart Rate → Broadcast Heart Rate (or set it to broadcast automatically in the Indoor Bike activity), then tap the HR chip.</p>
-    <p>Close Zwift / Wahoo app before connecting. Only one app can control the trainer.</p>
+  <div class="cards">
+    <div class="scard">
+      <h2>Rider</h2>
+      <label class="set">FTP (W) <input id="inFtp" type="number" inputmode="numeric" min="50" max="600"></label>
+      <label class="set">Weight (kg) <input id="inWeight" type="number" inputmode="decimal" min="30" max="200" step="0.1" placeholder="--"></label>
+      <div class="stat"><div><b id="vFtpWkg">--</b>FTP W/kg</div></div>
+      <div class="row"><button class="b p" id="btnFtp">Save</button></div>
+    </div>
+
+    <div class="scard">
+      <h2>Last ride</h2>
+      <div class="help" id="lastName">None</div>
+      <div class="stat" id="lastStats"></div>
+      <div class="row"><button class="b" id="btnTcx">Export TCX</button></div>
+    </div>
+
+    <div class="scard">
+      <h2>Soft start ("auto gearbox")</h2>
+      <label class="set">Enabled <input type="checkbox" id="sOn"></label>
+      <label class="set">Start cadence (rpm) <input type="number" id="sCad" inputmode="numeric"></label>
+      <label class="set">Start load (% of target) <input type="number" id="sFloor" inputmode="numeric"></label>
+      <label class="set">Ramp speed (W/s) <input type="number" id="sRate" inputmode="numeric"></label>
+      <label class="set">Also ramp interval jumps <input type="checkbox" id="sSteps"></label>
+      <div class="row"><button class="b" id="btnSoft">Save soft start</button></div>
+      <div class="help">Light load until you reach start cadence, then watts climb at ramp speed. Nearly stopping (below half the start cadence) drops back to light load.</div>
+    </div>
+
+    <div class="scard">
+      <h2>Zwift Click</h2>
+      <div class="help">Tap the Click chip, then press a Click button to wake it. Workout: +/− = intensity ±5%. Free ride: ±10 W. Close Zwift / Companion first. If buttons do nothing, send a screenshot of this log after pressing + and −.</div>
+      <pre class="log" id="clickLog"></pre>
+    </div>
+
+    <div class="scard wide help">
+      <h2>Garmin &amp; tips</h2>
+      <p><b>Record on the watch:</b> Fenix → Indoor Bike → pair the Kickr as power sensor over ANT+. The ride syncs to Garmin Connect (and Strava if linked). Don't also import the TCX, or the ride appears twice.</p>
+      <p><b>HR in this app:</b> Fenix → hold UP → Watch Sensors → Wrist Heart Rate → Broadcast Heart Rate, then tap the HR chip.</p>
+      <p>Close Zwift / Wahoo app before connecting. Only one device can control the trainer: phone <i>or</i> PC.</p>
+    </div>
   </div>
 </section>
-
-<nav>
-  <button data-tab="ride" class="act">Ride</button>
-  <button data-tab="workouts">Workouts</button>
-  <button data-tab="settings">Settings</button>
-</nav>
+</main>
 
 <script src="workout.js"></script>
 <script src="app.js"></script>

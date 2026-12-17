@@ -29,7 +29,16 @@ const saveWorkouts = () => store.set('workouts', workouts);
 saveWorkouts();
 const KINDS = { warm: ['Warm-up', '#f59e0b'], work: ['Work', '#ef4444'], rec: ['Recovery', '#22c55e'], cool: ['Cool-down', '#3b82f6'] };
 
-const live = { power: null, cad: null, hr: null, dataAt: 0, hrAt: 0 };
+const live = { power: null, cad: null, hr: null, dataAt: 0, hrAt: 0, ph: [] };
+let weight = store.get('weight', null);           // kg, null = not set
+const wkg = w => (weight && w != null ? (w / weight).toFixed(2) + ' W/kg' : '');
+// 3 s average power for display (raw value still recorded)
+function power3s() {
+  const now = performance.now();
+  if (now - live.dataAt > 3000) return null;
+  const xs = live.ph.filter(([t]) => now - t <= 3000).map(x => x[1]);
+  return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : live.power;
+}
 // soft start: hold light load until start cadence, then ramp to target
 let SOFT = Object.assign({ on: true, cad: 70, rate: 20, floor: 40, steps: true }, store.get('soft', {}));
 const T = { dev: null, cp: null, ok: false, lastSent: null, lastSendAt: 0, q: Promise.resolve(), manualOff: false };
@@ -64,7 +73,11 @@ function parseIBD(dv) {
   if (f & 0x08) i += 2;               // average cadence
   if (f & 0x10) i += 3;               // total distance
   if (f & 0x20) i += 2;               // resistance
-  if (f & 0x40) { live.power = dv.getInt16(i, true); i += 2; }
+  if (f & 0x40) {
+    live.power = dv.getInt16(i, true); i += 2;
+    live.ph.push([performance.now(), live.power]);
+    if (live.ph.length > 40) live.ph.shift();
+  }
   live.dataAt = performance.now();
 }
 
@@ -386,8 +399,10 @@ function zoneColor(w) {
 
 function sizeCanvas(cv) {
   const dpr = window.devicePixelRatio || 1;
-  if (!cv.dataset.h) { cv.dataset.h = cv.getAttribute('height'); cv.style.height = cv.dataset.h + 'px'; }
-  const w = cv.clientWidth, h = +cv.dataset.h;
+  if (!cv.dataset.h) cv.dataset.h = cv.getAttribute('height');
+  const h = cv.dataset.hd && matchMedia('(min-width: 900px)').matches ? +cv.dataset.hd : +cv.dataset.h;
+  cv.style.height = h + 'px';
+  const w = cv.clientWidth;
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
     cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
   }
@@ -396,9 +411,14 @@ function sizeCanvas(cv) {
   return { g, w, h };
 }
 
-function drawChart(cv, wk, t, samples) {
+function drawChart(cv, wk, t, samples, mini) {
   const { g, w, h } = sizeCanvas(cv);
   g.clearRect(0, 0, w, h);
+  if (!wk && !(samples && samples.length) && !mini) {
+    g.fillStyle = '#8a92a4'; g.font = '13px system-ui'; g.textAlign = 'center';
+    g.fillText('Free ride: power trace appears here', w / 2, h / 2);
+    return;
+  }
   let total, maxP = 0;
   if (wk) {
     total = wk.total;
@@ -407,7 +427,7 @@ function drawChart(cv, wk, t, samples) {
     total = Math.max(600, (samples.length ? samples[samples.length - 1].t : 0) + 60);
   }
   for (const s of samples || []) if (s.p) maxP = Math.max(maxP, s.p);
-  maxP = Math.max(maxP * 1.1, 100);
+  maxP = Math.max(maxP * 1.1, mini ? 0 : ftp * 1.15, 100);
   const X = v => v / total * w, Y = p => h - p / maxP * (h - 6);
   if (wk) {
     for (const s of wk.steps) {
@@ -420,8 +440,24 @@ function drawChart(cv, wk, t, samples) {
     }
     g.globalAlpha = 1;
   }
-  g.strokeStyle = 'rgba(255,255,255,.25)'; g.setLineDash([4, 4]);
+  if (mini) return;
+  // watt grid + time labels
+  g.font = '11px system-ui'; g.fillStyle = 'rgba(255,255,255,.4)'; g.lineWidth = 1;
+  const wStep = maxP > 600 ? 200 : 100;
+  g.textAlign = 'left';
+  for (let p = wStep; p < maxP; p += wStep) {
+    g.strokeStyle = 'rgba(255,255,255,.06)';
+    g.beginPath(); g.moveTo(0, Y(p)); g.lineTo(w, Y(p)); g.stroke();
+    if (h > 100) g.fillText(p + ' W', 4, Y(p) - 3);
+  }
+  if (h > 100) {
+    const tStep = total > 5400 ? 1800 : total > 1800 ? 600 : 300;
+    g.textAlign = 'center';
+    for (let s = tStep; s < total; s += tStep) g.fillText(Math.round(s / 60) + "'", X(s), h - 4);
+  }
+  g.strokeStyle = 'rgba(255,255,255,.35)'; g.setLineDash([4, 4]);
   g.beginPath(); g.moveTo(0, Y(ftp)); g.lineTo(w, Y(ftp)); g.stroke(); g.setLineDash([]);
+  g.textAlign = 'right'; g.fillText('FTP ' + ftp, w - 4, Y(ftp) < 16 ? Y(ftp) + 13 : Y(ftp) - 3);
   if (samples && samples.length) {
     g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath();
     let started = false;
@@ -444,25 +480,33 @@ let lastChart = 0;
 function render(tgt) {
   setBig('#vTarget', tgt, 'W');
   $('#vSoft').textContent = R.softMsg || '';
-  setBig('#vPower', fresh(live.power, live.dataAt), 'W');
+  $('#vTargetSub').textContent = [Math.round(tgt / ftp * 100) + '% FTP', wkg(tgt)].filter(Boolean).join(' · ');
+  const p3 = power3s();
+  setBig('#vPower', p3, 'W');
+  $('#vPowerSub').textContent = p3 == null ? '' : [wkg(p3), tgt ? Math.round(p3 / tgt * 100) + '%' : ''].filter(Boolean).join(' · ');
   setBig('#vCad', fresh(live.cad, live.dataAt), 'rpm');
   setBig('#vHR', fresh(live.hr, live.hrAt), 'bpm');
+  const hrs = R.samples.filter(x => x.hr);
+  $('#vHRSub').textContent = hrs.length ? 'avg ' + Math.round(hrs.reduce((a, x) => a + x.hr, 0) / hrs.length) : '';
   $('#vName').textContent = R.name + (R.paused ? ' · PAUSED' : '');
   $('#vEl').textContent = fmt(R.t);
   $('#vTot').textContent = R.wk ? fmt(R.wk.total) : '∞';
+  $('#vProg').style.width = R.wk ? Math.min(100, R.t / R.wk.total * 100) + '%' : '0';
   $('#btnStart').textContent = !R.running ? 'Start' : R.paused ? 'Resume' : 'Pause';
   $('#vInt').textContent = R.intensity + '%';
   $('#rowInt').style.display = R.wk ? '' : 'none';
   $('#rowMan').style.display = R.wk ? 'none' : '';
   $('#btnSkip').style.display = R.wk ? '' : 'none';
-  let seg = '--', next = '', cadT = '', segLbl = 'Segment left';
+  let seg = '--', next = '', cadT = '', segLbl = 'Step left', segSub = '', segPct = 0;
   if (R.wk) {
     const k = stepAt(R.t);
     if (k >= 0) {
       const s = R.wk.steps[k];
       seg = fmt(s.start + s.dur - R.t);
-      segLbl = (KINDS[s.kind] || ['Segment'])[0] + ' left';
-      if (s.cad) cadT = '· target ' + s.cad;
+      segLbl = (KINDS[s.kind] || ['Step'])[0] + ' left';
+      segSub = `step ${k + 1}/${R.wk.steps.length} · ${fmt(s.dur)}`;
+      segPct = (R.t - s.start) / s.dur * 100;
+      if (s.cad) cadT = 'target ' + s.cad + ' rpm';
       const n = R.wk.steps[k + 1];
       if (n) {
         const pw = n.p0 === n.p1 ? Math.round(n.p0 * R.intensity / 100) + ' W'
@@ -473,6 +517,8 @@ function render(tgt) {
   }
   $('#vSeg').textContent = seg;
   $('#vSegLbl').textContent = segLbl;
+  $('#vSegSub').textContent = segSub;
+  $('#vSegBar').style.width = segPct + '%';
   $('#vNext').textContent = next;
   $('#vCadT').textContent = cadT;
   const now = performance.now();
@@ -492,17 +538,23 @@ function renderList() {
     try { const s = workoutStats(treeToSteps(w.tree, ftp)); info = `${fmt(s.total)} · avg ${Math.round(s.avg)} W · ${Math.round(s.kj)} kJ`; }
     catch (e) { info = 'Error: ' + e.message; }
     const row = document.createElement('div');
-    row.className = 'wk';
-    row.innerHTML = `<div class="n"></div><button class="b p">Ride</button><button class="b">Edit</button><button class="b d">✕</button>`;
+    row.className = 'wk' + (ed && i === editIdx ? ' sel' : '');
+    row.innerHTML = `<div class="n"></div><canvas height="34"></canvas><button class="b p">Ride</button><button class="b">Edit</button><button class="b d" aria-label="Delete">✕</button>`;
     row.querySelector('.n').innerHTML = '<span></span><div></div>';
     row.querySelector('.n span').textContent = w.name;
     row.querySelector('.n div').textContent = info;
     const [bRide, bEdit, bDel] = row.querySelectorAll('button');
     bRide.onclick = () => loadWorkout(w);
     bEdit.onclick = () => openEditor(i);
-    bDel.onclick = () => { if (confirm('Delete "' + w.name + '"?')) { workouts.splice(i, 1); saveWorkouts(); renderList(); } };
+    bDel.onclick = () => {
+      if (!confirm('Delete "' + w.name + '"?')) return;
+      workouts.splice(i, 1); saveWorkouts();
+      if (ed && editIdx === i) closeEditor(); else { if (ed && editIdx > i) editIdx--; renderList(); }
+    };
     el.appendChild(row);
+    try { drawChart(row.querySelector('canvas'), treeToSteps(w.tree, ftp), null, null, true); } catch {}
   });
+  if (!workouts.length) el.innerHTML = '<div class="empty">No workouts. Tap + New.</div>';
 }
 
 // ---------- block editor (Garmin-style) ----------
@@ -601,15 +653,17 @@ function openEditor(i) {
   openPath = null;
   $('#edTitle').textContent = i >= 0 ? 'Edit workout' : 'New workout';
   $('#edName').value = ed.name;
-  $('#wkHome').hidden = true;
+  $('#workouts').classList.add('editing');
   $('#editor').hidden = false;
   renderEditor();
+  renderList();
   window.scrollTo(0, 0);
 }
 
 function closeEditor() {
+  ed = null; editIdx = -1;
   $('#editor').hidden = true;
-  $('#wkHome').hidden = false;
+  $('#workouts').classList.remove('editing');
   renderList();
 }
 
@@ -682,13 +736,34 @@ function edInput(e) {
 }
 
 // ---------- settings / export ----------
+// best average power over a window of n seconds (samples are 1 s)
+function bestAvg(s, n) {
+  if (s.length < n) return null;
+  let sum = 0, best = 0;
+  for (let i = 0; i < s.length; i++) {
+    sum += s[i].p || 0;
+    if (i >= n) sum -= s[i - n].p || 0;
+    if (i >= n - 1) best = Math.max(best, sum / n);
+  }
+  return Math.round(best);
+}
+
 function renderLast() {
   const lr = store.get('lastRide', null);
-  if (!lr) { $('#lastInfo').textContent = 'None'; return; }
-  const s = lr.samples, ps = s.filter(x => x.p != null), hs = s.filter(x => x.hr);
-  const avg = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : '--';
-  $('#lastInfo').textContent = `${lr.name} · ${new Date(s[0].ts).toLocaleString()} · ${fmt(s.length)} · ` +
-    `avg ${avg(ps.map(x => x.p))} W · HR ${avg(hs.map(x => x.hr))}`;
+  if (!lr) { $('#lastName').textContent = 'None yet'; $('#lastStats').innerHTML = ''; return; }
+  const s = lr.samples, ps = s.filter(x => x.p != null).map(x => x.p), hs = s.filter(x => x.hr).map(x => x.hr);
+  const avg = a => (a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null);
+  const ap = avg(ps), b20 = bestAvg(s, 1200);
+  const kj = Math.round(ps.reduce((a, b) => a + b, 0) / 1000);
+  $('#lastName').textContent = `${lr.name} · ${new Date(s[0].ts).toLocaleString()}`;
+  const items = [
+    ['Time', fmt(s.length)], ['Avg power', ap != null ? ap + ' W' : '--'],
+    ['Avg W/kg', weight && ap != null ? (ap / weight).toFixed(2) : '--'], ['Avg HR', avg(hs) ?? '--'],
+    ['Work', kj + ' kJ'], ['Best 1 min', (bestAvg(s, 60) ?? '--') + ' W'], ['Best 5 min', (bestAvg(s, 300) ?? '--') + ' W'],
+    ['Best 20 min', b20 != null ? b20 + ' W' : '--'],
+  ];
+  if (b20 != null) items.push(['FTP est. (95% 20 min)', Math.round(b20 * .95) + ' W']);
+  $('#lastStats').innerHTML = items.map(([k, v]) => `<div><b>${esc(v)}</b>${esc(k)}</div>`).join('');
 }
 
 function exportTCX() {
@@ -758,13 +833,19 @@ $('#edSave').onclick = () => { if (saveEditor()) closeEditor(); };
 $('#edRide').onclick = () => { const w = saveEditor(); if (w) { closeEditor(); loadWorkout(w); } };
 $('#edCancel').onclick = () => { if (confirm('Discard changes?')) closeEditor(); };
 
+const showFtpWkg = () => { $('#vFtpWkg').textContent = weight ? (ftp / weight).toFixed(2) : '--'; };
 $('#inFtp').value = ftp;
+$('#inWeight').value = weight ?? '';
+showFtpWkg();
 $('#btnFtp').onclick = () => {
-  const v = +$('#inFtp').value;
+  const v = +$('#inFtp').value, kgRaw = $('#inWeight').value.trim().replace(',', '.'), kg = +kgRaw;
   if (!(v >= 50 && v <= 600)) return alert('FTP 50–600 W');
+  if (kgRaw && !(kg >= 30 && kg <= 200)) return alert('Weight 30–200 kg');
   ftp = v; store.set('ftp', ftp);
+  weight = kgRaw ? kg : null; store.set('weight', weight);
   if (R.tree && !R.running) { try { R.wk = treeToSteps(R.tree, ftp); } catch {} }
-  alert('FTP saved: ' + ftp + ' W' + (R.running ? ' (applies to next ride)' : ''));
+  showFtpWkg(); renderLast();
+  toast('Saved');
 };
 $('#btnTcx').onclick = exportTCX;
 
@@ -778,6 +859,26 @@ $('#btnSoft').onclick = () => {
   store.set('soft', SOFT);
   alert('Soft start saved');
 };
+
+// keyboard shortcuts (PC), only on the Ride tab and not while typing
+document.addEventListener('keydown', e => {
+  if (!$('#ride').classList.contains('act') || e.target.matches('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key;
+  if (k === ' ') start();
+  else if (k === 's' || k === 'S') skip();
+  else if (k === 'ArrowLeft' || k === 'ArrowRight') {
+    const d = k === 'ArrowRight' ? 1 : -1;
+    if (R.wk) { R.intensity = Math.max(50, Math.min(150, R.intensity + 5 * d)); toast('Intensity ' + R.intensity + '%'); }
+    else { man(5 * d); toast(R.manualW + ' W'); }
+  } else if (k === 'ArrowUp' || k === 'ArrowDown') {
+    const d = k === 'ArrowUp' ? 1 : -1;
+    if (R.wk) { R.intensity = Math.max(50, Math.min(150, R.intensity + 5 * d)); toast('Intensity ' + R.intensity + '%'); }
+    else { man(10 * d); toast(R.manualW + ' W'); }
+  } else return;
+  e.preventDefault();
+});
+
+window.addEventListener('resize', () => { lastChart = 0; if (ed) previewEditor(); });
 
 window.addEventListener('beforeunload', e => { if (R.running) { e.preventDefault(); e.returnValue = ''; } });
 

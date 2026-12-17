@@ -33,6 +33,17 @@ Workouts → **+ New** (or **Edit**). Garmin-style blocks:
 
 During a ride: ±5% intensity (screen or Zwift Click) scales the whole workout; Skip jumps to next step.
 
+## PC
+
+Same URL in Chrome or Edge (Windows 10/11, needs Bluetooth). Wide layout: tiles in one row, big chart, workout list + editor side by side.
+Keys on the Ride tab: `Space` start/pause · `←` `→` −/+ 5% (or 5 W in free ride) · `↑` `↓` ±10 W / ±5% · `S` skip.
+Workouts and settings are stored per device. Only one device (phone or PC) should control the trainer at a time.
+
+## Rider & stats
+
+Settings → Rider: FTP and weight. W/kg shows on target, live power (3 s average), FTP and last ride.
+Last ride shows avg power / HR / W/kg, kJ, best 1 / 5 / 20 min and an FTP estimate (95% of best 20 min).
+
 ## Garmin
 
 - Recommended: record on the watch. Fenix → Indoor Bike → pair Kickr as power sensor (ANT+). Watch logs HR + power + cadence, syncs to Garmin Connect, counts for training load.
