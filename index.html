@@ -60,6 +60,8 @@
   #ride.act { display:flex; flex-direction:column; min-height:calc(100dvh - var(--hh, 60px) - 64px - env(safe-area-inset-bottom) - 12px); }
   .chartbox { position:relative; flex:1 1 auto; min-height:170px; }
   .chartbox canvas { position:absolute; inset:0; width:100%; height:100%; }
+  .clr { position:absolute; top:8px; right:8px; background:var(--card2); color:var(--mu); border:1px solid var(--line); border-radius:8px; padding:5px 10px; font-size:12px; }
+  .clr:hover { color:var(--tx); }
   .bar { position:absolute; left:0; bottom:0; height:4px; background:var(--ac); width:0; transition:width .25s linear; }
 
   .info { margin:10px 0 6px; color:var(--mu); font-size:14px; display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; }
@@ -227,7 +229,7 @@
 
   <div class="info"><span><b id="vName">Free ride</b></span><span id="vNext"></span><span><span id="vDist"></span> &nbsp;<b id="vEl">0:00</b> / <span id="vTot">--</span></span></div>
   <div class="prog"><div id="vProg"></div></div>
-  <div class="chartbox"><canvas id="cvRide" height="170" data-fill="1"></canvas></div>
+  <div class="chartbox"><canvas id="cvRide" height="170" data-fill="1"></canvas><button class="clr" id="btnClear" title="Clear graph">Clear</button></div>
 
   <div class="ctrl">
     <div class="row">
@@ -318,6 +320,17 @@
       <label class="set">Also ramp interval jumps <input type="checkbox" id="sSteps"></label>
       <div class="row"><button class="b" id="btnSoft">Save soft start</button></div>
       <div class="help">Light load until you reach start cadence, then watts climb at ramp speed. Nearly stopping (below half the start cadence) drops back to light load.</div>
+    </div>
+
+    <div class="scard">
+      <h2>Virtual gears</h2>
+      <label class="set">Number of gears <input type="number" id="gN" inputmode="numeric"></label>
+      <label class="set">Lowest ratio (chainring ÷ cog) <input type="number" id="gLo" step="0.01" inputmode="decimal"></label>
+      <label class="set">Highest ratio <input type="number" id="gHi" step="0.01" inputmode="decimal"></label>
+      <label class="set">Wheel circumference (mm) <input type="number" id="gWheel" inputmode="numeric"></label>
+      <div class="row"><button class="b" id="btnGears">Save gears</button><button class="b" id="btnGearsReset">Default</button></div>
+      <div class="help">Examples: 34×34 = 1.00, 34×28 = 1.21, 50×17 = 2.94, 53×11 = 4.82. Gears are spread evenly in % between lowest and highest.</div>
+      <pre class="log" id="gList"></pre>
     </div>
 
     <div class="scard">

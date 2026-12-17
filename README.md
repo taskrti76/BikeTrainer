@@ -40,6 +40,8 @@ Switch at the top of the Ride screen (or key `G`).
 - **Gears**: 24 virtual gears. Resistance = road model (cadence × gear → speed → watts for rolling + air + gradient, using your weight).
   Click / `← →` shift, `↑ ↓` or ▼▲ buttons change gradient (−10…+20%). Works before Start too. A loaded workout's target is shown as a guide only.
 - Virtual speed and distance are recorded (also in TCX).
+- Settings → Virtual gears: number of gears, lowest / highest ratio (chainring ÷ cog), wheel circumference. Shows the full gear table with speed at 90 rpm.
+- **Clear** on the chart wipes the graph (only when not recording).
 
 ## PC
 

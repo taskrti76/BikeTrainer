@@ -43,10 +43,16 @@ function power3s() {
 // ---------- virtual gears ----------
 // Gears mode: resistance = road model. cadence x gear -> speed -> watts (rolling + air + gradient),
 // sent to the trainer as an ERG target ~1.4x per second.
-const GEARS = Array.from({ length: 24 }, (_, i) => 0.75 * Math.pow(5.5 / 0.75, i / 23));   // chainring/cog ratio
-const WHEEL = 2.105;                                   // m, 700x28c
+// gear ratio = chainring / cog. Gears are spaced evenly in % (geometric) from lowest to highest.
+let GCFG = Object.assign({ n: 24, lo: 0.75, hi: 5.5, wheel: 2105 }, store.get('gearcfg', {}));
+let GEARS = [], WHEEL = 2.105;
+function buildGears() {
+  GEARS = Array.from({ length: GCFG.n }, (_, i) => GCFG.lo * Math.pow(GCFG.hi / GCFG.lo, i / (GCFG.n - 1)));
+  WHEEL = GCFG.wheel / 1000;
+}
+buildGears();
 let MODE = store.get('mode', 'erg');                   // 'erg' | 'gears'
-const G = { gear: store.get('gear', 9), grade: 0, speed: 0, dist: 0, p: 0 };
+const G = { gear: Math.min(store.get('gear', 9), GEARS.length - 1), grade: 0, speed: 0, dist: 0, p: 0 };
 
 function roadPower(v, grade) {
   const m = (weight || 75) + 9, g = 9.81, th = Math.atan(grade / 100);
@@ -403,6 +409,12 @@ function finish(ask = true) {
     store.set('lastRide', { name: R.name, samples: R.samples });
     renderLast();
   }
+}
+
+function clearGraph() {
+  if (R.running) return toast('Stop the ride first');
+  R.live = []; R.samples = []; R.t = 0; G.dist = 0; lastChart = 0;
+  toast('Graph cleared');
 }
 
 function skip() {
@@ -973,6 +985,22 @@ document.addEventListener('keydown', e => {
 });
 
 document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => setMode(b.dataset.m));
+$('#btnClear').onclick = clearGraph;
+// gear settings
+const ratioTxt = r => r.toFixed(2) + ' (≈' + Math.round(r * 17) + '×17)';
+function showGearCfg() {
+  $('#gN').value = GCFG.n; $('#gLo').value = GCFG.lo; $('#gHi').value = GCFG.hi; $('#gWheel').value = GCFG.wheel;
+  $('#gList').textContent = GEARS.map((r, i) => `${String(i + 1).padStart(2)}: ${r.toFixed(2)}  ${(90 / 60 * r * WHEEL * 3.6).toFixed(1)} km/h @90`).join('\n');
+}
+showGearCfg();
+$('#btnGears').onclick = () => {
+  const n = Math.round(+$('#gN').value), lo = +$('#gLo').value, hi = +$('#gHi').value, wheel = Math.round(+$('#gWheel').value);
+  if (!(n >= 2 && n <= 40)) return alert('Gears: 2–40');
+  if (!(lo >= 0.3 && hi <= 8 && hi > lo)) return alert('Ratios: 0.3–8, highest > lowest');
+  if (!(wheel >= 1500 && wheel <= 2400)) return alert('Wheel 1500–2400 mm');
+  GCFG = { n, lo, hi, wheel }; store.set('gearcfg', GCFG); buildGears(); G.gear = Math.min(G.gear, GEARS.length - 1); showGearCfg(); toast('Gears saved');
+};
+$('#btnGearsReset').onclick = () => { GCFG = { n: 24, lo: 0.75, hi: 5.5, wheel: 2105 }; store.set('gearcfg', GCFG); buildGears(); G.gear = Math.min(G.gear, GEARS.length - 1); showGearCfg(); };
 $('#btnGearDn').onclick = () => shift(-1); $('#btnGearUp').onclick = () => shift(1);
 $('#btnGrDn').onclick = () => setGrade(-1); $('#btnGrUp').onclick = () => setGrade(1);
 const setHH = () => document.documentElement.style.setProperty('--hh', document.querySelector('header').offsetHeight + 'px');
