@@ -130,14 +130,15 @@ export function drawMap(cv, R, sMe, others = [], follow = false) {
     for (const sd of [-1, 1]) { g.moveTo(x - tx + nx * sd, y - tz + nz * sd); g.lineTo(x + tx + nx * sd, y + tz + nz * sd); }
     g.stroke();
   }
-  // km markers
-  const kmPx = 1000 * sc, every = kmPx > 26 ? 1 : kmPx > 6 ? 5 : kmPx > 2.5 ? 10 : 0;
-  g.font = '600 10px Inter, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  if (every) for (let k = every; k * 1000 < R.length - 200; k += every) {
-    const i = Math.round(k * 1000 / R.ds), x = SX(R.X[i]), y = SY(R.Z[i]);
+  // km (or mile) markers
+  const imp = globalThis.ERG_UNITS === 'imperial', UNIT = imp ? 1609.344 : 1000, ts = globalThis.UI_TS || 1;
+  const kmPx = UNIT * sc, every = kmPx > 26 * ts ? 1 : kmPx > 6 ? 5 : kmPx > 2.5 ? 10 : 0;
+  g.font = `600 ${Math.round(10 * ts)}px Inter, system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (every) for (let k = every; k * UNIT < R.length - 200; k += every) {
+    const i = Math.round(k * UNIT / R.ds), x = SX(R.X[i]), y = SY(R.Z[i]);
     if (x < -10 || y < -10 || x > w + 10 || y > h + 10) continue;
     g.fillStyle = '#FFFFFF'; g.strokeStyle = '#0A0C10'; g.lineWidth = 1.5;
-    g.beginPath(); g.arc(x, y, 6.5, 0, 7); g.fill(); g.stroke();
+    g.beginPath(); g.arc(x, y, 6.5 * ts, 0, 7); g.fill(); g.stroke();
     g.fillStyle = '#0A0C10'; g.fillText(String(k), x, y + 0.5);
   }
   // landmarks
@@ -146,7 +147,7 @@ export function drawMap(cv, R, sMe, others = [], follow = false) {
       const x = SX(R.X[s.i]), y = SY(R.Z[s.i]);
       g.fillStyle = '#FFD43B'; g.strokeStyle = '#0A0C10'; g.lineWidth = 1.2;
       g.beginPath(); g.moveTo(x, y - 7); g.lineTo(x + 6, y + 4); g.lineTo(x - 6, y + 4); g.closePath(); g.fill(); g.stroke();
-      if (sc > 0.05) label(g, `${Math.round(s.e)} m`, x, y - 14, '#FFD43B');
+      if (sc > 0.05) label(g, imp ? `${Math.round(s.e * 3.28084)} ft` : `${Math.round(s.e)} m`, x, y - 14, '#FFD43B');
     }
     if (F.lighthouse && sc > 0.04) { const x = SX(F.lighthouse.x), y = SY(F.lighthouse.z); g.fillStyle = '#C8322A'; g.fillRect(x - 2, y - 6, 4, 9); g.fillStyle = '#FFF'; g.fillRect(x - 2, y - 3, 4, 2); }
     if (sc > 0.03) for (const t of F.turbines) { const x = SX(t.x), y = SY(t.z); g.strokeStyle = '#F4F4F2'; g.lineWidth = 1.3; g.beginPath(); for (let k = 0; k < 3; k++) { const a = k * 2.094 + 0.4; g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 5, y + Math.sin(a) * 5); } g.stroke(); }
@@ -165,15 +166,18 @@ export function drawMap(cv, R, sMe, others = [], follow = false) {
     g.restore();
   }
   // scale bar + north
-  const want = w * 0.28 / sc, nice = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].find(v => v >= want * 0.6) || 20000, L = nice * sc;
+  const want = w * 0.28 / sc;
+  const steps = imp ? [[30.48, '100 ft'], [76.2, '250 ft'], [152.4, '500 ft'], [402.3, '¼ mi'], [804.7, '½ mi'], [1609.3, '1 mi'], [3218.7, '2 mi'], [8046.7, '5 mi'], [16093, '10 mi']]
+    : [[20, '20 m'], [50, '50 m'], [100, '100 m'], [200, '200 m'], [500, '500 m'], [1000, '1 km'], [2000, '2 km'], [5000, '5 km'], [10000, '10 km'], [20000, '20 km']];
+  const [nice, niceL] = steps.find(v => v[0] >= want * 0.6) || steps[steps.length - 1], L = nice * sc;
   g.fillStyle = 'rgba(10,12,16,.6)'; g.fillRect(6, h - 20, L + 12, 15);
   g.strokeStyle = '#FFF'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(12, h - 9); g.lineTo(12, h - 13); g.moveTo(12, h - 11); g.lineTo(12 + L, h - 11); g.moveTo(12 + L, h - 9); g.lineTo(12 + L, h - 13); g.stroke();
-  g.font = '600 9px Inter, system-ui, sans-serif'; g.fillStyle = '#FFF'; g.textAlign = 'left'; g.fillText(nice >= 1000 ? nice / 1000 + ' km' : nice + ' m', 16 + L, h - 11);
+  g.font = '600 9px Inter, system-ui, sans-serif'; g.fillStyle = '#FFF'; g.textAlign = 'left'; g.fillText(niceL, 16 + L, h - 11);
   g.textAlign = 'center'; g.fillStyle = 'rgba(10,12,16,.6)'; g.beginPath(); g.arc(w - 13, 13, 9, 0, 7); g.fill();
   g.fillStyle = '#FFF'; g.font = '700 10px Inter, system-ui, sans-serif'; g.fillText('N', w - 13, 13.5);
-  if (follow) { g.textAlign = 'right'; g.font = '600 9px Inter, system-ui, sans-serif'; g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText(ZOOMS[st.zoom] ? `${ZOOMS[st.zoom] >= 1000 ? ZOOMS[st.zoom] / 1000 + ' km' : ZOOMS[st.zoom] + ' m'} · tap` : 'route · tap', w - 6, h - 11); }
+  if (follow && w > 200) { g.textAlign = 'right'; g.font = '600 9px Inter, system-ui, sans-serif'; g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText(ZOOMS[st.zoom] ? `zoom ${st.zoom + 1} · tap` : 'route · tap', w - 6, h - 11); }
 }
 function label(g, t, x, y, c) {
-  g.font = '700 11px Inter, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `700 ${Math.round(11 * (globalThis.UI_TS || 1))}px Inter, system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.lineWidth = 3; g.strokeStyle = 'rgba(10,12,16,.85)'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y);
 }

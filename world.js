@@ -6,7 +6,8 @@ export { drawMap, cycleMapZoom } from './map.js';
 
 // nearR: detailed terrain + scenery; midR: 1 km tiles; farR: view distance
 const QUALITY = {
-  high: { pr: 1.75, nearR: 720, midR: 2600, farR: 6000, nearSeg: 40, scen: 1.0, cap: 8000, ahead: 2000, aa: true, shadow: 2048, grass: 9000, grassR: 50, farTrees: 16000, farTreeR: 2300 },
+  ultra: { pr: 2.0, nearR: 950, midR: 3400, farR: 8500, nearSeg: 48, scen: 1.15, cap: 13000, ahead: 2600, aa: true, shadow: 4096, shadowR: 140, grass: 18000, grassR: 75, farTrees: 32000, farTreeR: 3400, bloom: true },
+  high: { pr: 1.75, nearR: 720, midR: 2600, farR: 6000, nearSeg: 40, scen: 1.0, cap: 8000, ahead: 2000, aa: true, shadow: 2048, shadowR: 90, grass: 9000, grassR: 50, farTrees: 16000, farTreeR: 2300 },
   medium: { pr: 1.4, nearR: 560, midR: 2000, farR: 4300, nearSeg: 30, scen: 0.7, cap: 4500, ahead: 1500, aa: true, shadow: 0, grass: 4500, grassR: 40, farTrees: 8000, farTreeR: 1800 },
   low: { pr: 1.0, nearR: 420, midR: 1500, farR: 3000, nearSeg: 22, scen: 0.45, cap: 2200, ahead: 1000, aa: false, shadow: 0, grass: 1400, grassR: 30, farTrees: 2500, farTreeR: 1200 },
 };
@@ -44,13 +45,16 @@ function windify(mat, U, amp) {
 function detailify(mat, tex, road) {
   mat.onBeforeCompile = sh => {
     sh.uniforms.uDetail = { value: tex };
-    sh.vertexShader = 'varying vec3 vWP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = 'uniform sampler2D uDetail;\nvarying vec3 vWP;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    sh.vertexShader = 'varying vec3 vWP;\nvarying vec3 vWN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = 'uniform sampler2D uDetail;\nvarying vec3 vWP;\nvarying vec3 vWN;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
 { float dd = distance(vWP, cameraPosition);
 ${road ? `float g1 = texture2D(uDetail, vWP.xz * 0.7).r; float g2 = texture2D(uDetail, vWP.xz * 0.09).g;
   diffuseColor.rgb *= mix(1.0, (0.8 + 0.4 * g1) * (0.9 + 0.2 * g2), 1.0 - smoothstep(40.0, 300.0, dd));`
     : `float a = texture2D(uDetail, vWP.xz / 5.0).r, b = texture2D(uDetail, vWP.xz / 33.0).g, c = texture2D(uDetail, vWP.xz / 380.0).b;
-  diffuseColor.rgb *= mix(1.0, (0.78 + 0.44 * a) * (0.86 + 0.28 * b), 1.0 - smoothstep(50.0, 450.0, dd)) * (0.88 + 0.24 * c);`} }`);
+  diffuseColor.rgb *= mix(1.0, (0.78 + 0.44 * a) * (0.86 + 0.28 * b), 1.0 - smoothstep(50.0, 450.0, dd)) * (0.88 + 0.24 * c);
+  float steep = 1.0 - smoothstep(0.55, 0.86, vWN.y);
+  float strata = texture2D(uDetail, vec2((vWP.x + vWP.z) * 0.013, vWP.y * 0.09)).g;
+  diffuseColor.rgb *= mix(1.0, 0.7 + 0.6 * strata, steep * (1.0 - smoothstep(80.0, 900.0, dd)));`} }`);
   };
   mat.customProgramCacheKey = () => road ? 'droad' : 'dterr';
   return mat;
@@ -134,8 +138,8 @@ function makeEnv(B, tod, weather) {
     Object.assign(e, { sun: dirAt(0.1), sunCol: col('#FF9A55'), sunI: 1.2, hemiSky: col('#9A90B8'), hemiI: 0.8, bright: 0.7 });
     e.skyTop = col('#3D5996'); e.skyHor = col('#F49A62'); e.fog = col('#D9A088').lerp(col(B.fog), 0.25); e.cloud = col('#FFB088'); e.cloudUnder = col('#8A6A80');
   } else if (tod === 'night') {
-    Object.assign(e, { sun: dirAt(0.75), sunCol: col('#A9BEFF'), sunI: 0.34, hemiSky: col('#2E3E6A'), hemiGround: col('#111522'), hemiI: 0.6, night: true, stars: true, bright: 0.14,
-      skyTop: col('#040918'), skyHor: col('#18233F'), fog: col('#131B2E'), cloud: col('#2B3552'), cloudUnder: col('#151B2B'), far: Math.min(B.far * 1.2, 3400) });
+    Object.assign(e, { sun: dirAt(0.75), sunCol: col('#A9BEFF'), sunI: 0.75, hemiSky: col('#4A5E96'), hemiGround: col('#1A2033'), hemiI: 1.25, night: true, stars: true, bright: 0.2,
+      skyTop: col('#060C22'), skyHor: col('#22305A'), fog: col('#1A2440'), cloud: col('#2B3552'), cloudUnder: col('#151B2B'), far: Math.min(B.far * 1.2, 3400) });
   }
   const greyish = (target, k) => { const g = col(target).multiplyScalar(e.bright); e.skyTop.lerp(g, k); e.skyHor.lerp(g, k * 0.9); e.fog.lerp(g, k * 0.8); };
   if (weather === 'cloudy') { greyish('#9AA4AF', 0.65); e.sunI *= 0.45; e.hemiI *= 1.12; e.clouds = 3; e.cloud = col('#E3E7EC').multiplyScalar(Math.max(0.2, e.bright)); e.cloudUnder = col('#8D96A1').multiplyScalar(Math.max(0.2, e.bright)); e.sunVisible = false; e.wind = 1.6; }
@@ -356,10 +360,11 @@ export class World {
     const env = this.env = makeEnv(B, cfg.tod || 'day', cfg.weather || 'clear');
     this.U.uWind.value = env.wind;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: q.aa, powerPreference: 'high-performance' });
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.3;
     this.basePR = Math.min(window.devicePixelRatio || 1, q.pr);
     this.renderer.setPixelRatio(this.basePR);
     this.shadowOn = !!q.shadow && !env.night && env.sunI > 0.6 && cfg.shadows !== false;
-    if (this.shadowOn) { const sm = this.renderer.shadowMap; sm.enabled = true; sm.type = THREE.PCFShadowMap; sm.autoUpdate = false; }
+    if (this.shadowOn) { const sm = this.renderer.shadowMap; sm.enabled = true; sm.type = q.bloom ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap; sm.autoUpdate = false; }
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.3, 16000);
     this.fogFar = Math.min(env.far, q.farR * 0.92);
@@ -371,11 +376,11 @@ export class World {
     sun.position.copy(this.sunDir).multiplyScalar(100); this.scene.add(sun, sun.target);
     if (this.shadowOn) {
       sun.castShadow = true; sun.shadow.mapSize.set(q.shadow, q.shadow);
-      const sc = sun.shadow.camera; sc.left = -80; sc.right = 80; sc.top = 80; sc.bottom = -80; sc.near = 1; sc.far = 700;
+      const sr = q.shadowR || 80, sc = sun.shadow.camera; sc.left = -sr; sc.right = sr; sc.top = sr; sc.bottom = -sr; sc.near = 1; sc.far = 800;
       sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.6;
     }
     this.detail = detailTexture();
-    this.terrainMat = detailify(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), this.detail, false);
+    this.terrainMat = detailify(new THREE.MeshLambertMaterial({ vertexColors: true }), this.detail, false);
     this.roadMat = detailify(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), this.detail, true);
     if (env.rain) this.terrainMat.color.setScalar(0.88);
     this.smat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
@@ -436,6 +441,7 @@ export class World {
     this.camPos = new THREE.Vector3(); this.camLook = new THREE.Vector3(); this.camInit = false;
     this.perf = { n: 0, fps: 60, t0: performance.now(), level: 0, good: 0, cool: 4 };
     this.resize();
+    if (q.bloom) this.setupBloom();
     this.updateTiles(true);
     this.updateRoads();
     if (this.grass) this.grass.update(this.focus.x, this.focus.z, 1e9);
@@ -455,20 +461,30 @@ export class World {
 
   makeSky() {
     const env = this.env, R = 9000;
-    const geo = new THREE.SphereGeometry(R, 32, 16), n = geo.attributes.position.count, c = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const y = geo.attributes.position.getY(i) / R;
-      const cc = y > 0 ? env.skyHor.clone().lerp(env.skyTop, Math.pow(Math.min(1, y * 2.2), 0.8)) : env.fog.clone();
-      c.set([cc.r, cc.g, cc.b], i * 3);
-    }
-    geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
-    this.sky = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+    // per-pixel sky: gradient, horizon haze and a glow around the sun
+    const skyMat = new THREE.ShaderMaterial({
+      uniforms: { uTop: { value: env.skyTop }, uHor: { value: env.skyHor }, uGround: { value: env.fog }, uSun: { value: env.sun }, uSunCol: { value: env.sunCol.clone().lerp(env.skyHor, 0.25) },
+        uGlow: { value: env.sunVisible ? (env.night ? 0.25 : env.tod === 'evening' ? 1.3 : env.tod === 'morning' ? 1.0 : 0.7) : env.weather === 'fog' ? 0 : 0.25 } },
+      vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uGround; uniform vec3 uSun; uniform vec3 uSunCol; uniform float uGlow; varying vec3 vD;
+        void main(){ vec3 d = normalize(vD); float y = d.y;
+          vec3 c = y > 0.0 ? mix(uHor, uTop, pow(min(1.0, y * 2.2), 0.75)) : mix(uHor, uGround, min(1.0, -y * 10.0));
+          c = mix(c, uHor * 1.06, exp(-abs(y) * 18.0) * 0.5);
+          float s = max(dot(d, uSun), 0.0);
+          c += uSunCol * uGlow * (0.22 * pow(s, 6.0) + 0.45 * pow(s, 48.0) + 0.6 * pow(s, 600.0));
+          gl_FragColor = vec4(c, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+      side: THREE.BackSide, depthWrite: false, fog: false,
+    });
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(R, 48, 24), skyMat);
     this.sky.renderOrder = -3; this.scene.add(this.sky);
     const disc = env.night ? '#E9EEFF' : env.sunCol;
     this.sunDisc = new THREE.Mesh(new THREE.CircleGeometry(env.night ? 120 : 190, 32), new THREE.MeshBasicMaterial({ color: disc, fog: false, depthWrite: false }));
     this.sunGlow = new THREE.Mesh(new THREE.CircleGeometry(env.night ? 420 : env.tod === 'evening' ? 1100 : 700, 32), new THREE.MeshBasicMaterial({ color: disc, fog: false, transparent: true, opacity: env.night ? 0.08 : 0.2, depthWrite: false }));
     this.sunDisc.renderOrder = this.sunGlow.renderOrder = -2;
-    this.sunDisc.visible = this.sunGlow.visible = env.sunVisible;
+    this.sunDisc.visible = env.sunVisible; this.sunGlow.visible = env.sunVisible && env.night;
     this.scene.add(this.sunGlow, this.sunDisc);
     if (env.stars && env.weather === 'clear') {
       const r = mulberry32(3), p = new Float32Array(1800 * 3);
@@ -579,6 +595,9 @@ export class World {
     for (let j = 0; j < n1; j++) for (let i = 0; i < n1; i++) {
       const info = {}; hs[j * n1 + i] = terrainAt(R, x0 + i * step, z0 + j * step, info); infos[j * n1 + i] = info;
     }
+    // heights one step outside the tile, so normals match across tile edges (smooth shading)
+    const hAt = (i, j) => (i >= 0 && j >= 0 && i < n1 && j < n1 ? hs[j * n1 + i] : terrainAt(R, x0 + i * step, z0 + j * step));
+    const nrm = new Float32Array((n1 * n1 + seg * 4) * 3);
     const nv = n1 * n1 + seg * 4;
     const pos = new Float32Array(nv * 3), colr = new Float32Array(nv * 3), idx = [];
     for (let j = 0; j < n1; j++) for (let i = 0; i < n1; i++) {
@@ -587,6 +606,7 @@ export class World {
       const hz = hs[Math.min(seg, j + 1) * n1 + i] - hs[Math.max(0, j - 1) * n1 + i];
       const slope = Math.hypot(hx, hz) / (2 * step);
       const x = x0 + i * step, z = z0 + j * step;
+      { const gx = (hAt(i + 1, j) - hAt(i - 1, j)) / (2 * step), gz = (hAt(i, j + 1) - hAt(i, j - 1)) / (2 * step), l = Math.hypot(gx, 1, gz); nrm[k * 3] = -gx / l; nrm[k * 3 + 1] = 1 / l; nrm[k * 3 + 2] = -gz / l; }
       pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z;
       let c = groundColor(R, x, z, h, slope, infos[k]);
       if (sn) { const a = sn * (1 - smooth(0.5, 1.3, slope)); c = [c[0] + (0.93 - c[0]) * a, c[1] + (0.95 - c[1]) * a, c[2] + (0.97 - c[2]) * a]; }
@@ -602,6 +622,7 @@ export class World {
     ring.forEach((k, r) => {
       const v = n1 * n1 + r;
       pos.set([pos[k * 3], pos[k * 3 + 1] - drop, pos[k * 3 + 2]], v * 3);
+      nrm.set([nrm[k * 3], nrm[k * 3 + 1], nrm[k * 3 + 2]], v * 3);
       colr.set([colr[k * 3] * 0.8, colr[k * 3 + 1] * 0.8, colr[k * 3 + 2] * 0.8], v * 3);
     });
     for (let r = 0; r < ring.length; r++) {
@@ -611,7 +632,8 @@ export class World {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(colr, 3));
-    geo.setIndex(idx); geo.computeVertexNormals(); geo.computeBoundingSphere();
+    geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    geo.setIndex(idx); geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, this.terrainMat);
     mesh.receiveShadow = this.shadowOn && t.lvl === 0;
     this.scene.add(mesh);
@@ -860,16 +882,17 @@ export class World {
   // ---------- signs ----------
   makeSigns() {
     const R = this.R, F = this.F, L = R.length, sg = [], at = s => Math.max(2, Math.min(R.N - 3, Math.round(s / R.ds)));
-    for (let k = 5000; k < L - 1500; k += 5000) sg.push({ i: at(k), text: `${k / 1000} km`, bg: '#1F6F43', fg: '#FFFFFF' });
-    for (const k of [20000, 10000, 5000, 2000]) if (L > k + 1500) sg.push({ i: at(L - k), text: `${k / 1000} km`, sub: 'to go', bg: '#F4F4F2', fg: '#1A1D24' });
+    const imp = !!this.cfg.imperial, UN = imp ? 1609.344 : 1000, un = imp ? 'mi' : 'km';
+    for (let k = 5; k * UN < L - 1500; k += 5) sg.push({ i: at(k * UN), text: `${k} ${un}`, bg: '#1F6F43', fg: '#FFFFFF' });
+    for (const k of imp ? [10, 5, 2, 1] : [20, 10, 5, 2]) if (L > k * UN + 1500) sg.push({ i: at(L - k * UN), text: `${k} ${un}`, sub: 'to go', bg: '#F4F4F2', fg: '#1A1D24' });
     if (L > 2500) sg.push({ i: at(L - 1000), banner: true, text: '1 km', sub: 'flamme rouge', bg: '#C8322A', fg: '#FFFFFF' });
     for (const v of F.villages) {
       sg.push({ i: at(v.i * R.ds - v.half - 30), text: v.name, bg: '#F2C230', fg: '#1A1D24' });
       sg.push({ i: at(v.i * R.ds + 12), side: true, text: '←  ' + v.name + ' center', bg: '#FFFFFF', fg: '#1A1D24', small: true });
     }
     for (const s of F.summits) {
-      sg.push({ i: at(s.i * R.ds - 500), text: '500 m', sub: 'to the summit', bg: '#F4F4F2', fg: '#1A1D24' });
-      sg.push({ i: s.i, banner: true, text: `Summit ${Math.round(s.e)} m`, bg: '#1A1D24', fg: '#FFD43B' });
+      sg.push({ i: at(s.i * R.ds - (imp ? 402 : 500)), text: imp ? '¼ mi' : '500 m', sub: 'to the summit', bg: '#F4F4F2', fg: '#1A1D24' });
+      sg.push({ i: s.i, banner: true, text: imp ? `Summit ${Math.round(s.e * 3.28084)} ft` : `Summit ${Math.round(s.e)} m`, bg: '#1A1D24', fg: '#FFD43B' });
     }
     this.signs = sg;
   }
@@ -1127,7 +1150,8 @@ export class World {
       let f = 1 + 0.035 * Math.sin(this.t * 0.21 + g.ph) + 0.02 * Math.sin(this.t * 0.77 + g.ph * 2);
       if (gap > 25) f *= 1 - A * Math.min(0.22, (gap - 25) / 250);
       if (gap < -12) f *= 1 + A * Math.min(0.15, (-gap - 12) / 250);
-      g.P = running ? g.pct / 100 * ftp * f : 0;
+      const base = cfg.getTarget ? cfg.getTarget() : null;
+      g.P = running ? (base != null ? base : ftp) * g.pct / 100 * f : 0;
       g.cad = running ? 80 + Math.min(20, (g.P / ftp) * 14) : 0;
       if (running) this.physics(g, g.P, dt, 1 - g.draft); else g.v = 0;
       let target = g.baseLane;
@@ -1271,13 +1295,28 @@ export class World {
     this.updateRoads();
     this.animate(dt);
     if (this.shadowOn && this.sun.castShadow) {
-      const f = this.focus, sn = 160 / this.q.shadow;
+      const f = this.focus, sn = 2 * (this.q.shadowR || 80) / this.q.shadow;
       const fx = Math.round(f.x / sn) * sn, fz = Math.round(f.z / sn) * sn, fy = pointAt(this.R, this.me.s, this.tmp).e;
       this.sun.target.position.set(fx, fy, fz); this.sun.position.set(fx + this.sunDir.x * 300, fy + this.sunDir.y * 300, fz + this.sunDir.z * 300);
       this.sun.target.updateMatrixWorld();
       if (this.frameNo % 2 === 0) this.renderer.shadowMap.needsUpdate = true;
+      this.sunSnap = 2 * (this.q.shadowR || 80) / this.q.shadow;
     }
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer && this.bloomOn) this.composer.render(); else this.renderer.render(this.scene, this.camera);
+  }
+
+  async setupBloom() {
+    try {
+      const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }] = await Promise.all([
+        import('./vendor/post/postprocessing/EffectComposer.js'), import('./vendor/post/postprocessing/RenderPass.js'),
+        import('./vendor/post/postprocessing/UnrealBloomPass.js'), import('./vendor/post/postprocessing/OutputPass.js')]);
+      if (this.disposed) return;
+      const c = new EffectComposer(this.renderer);
+      c.addPass(new RenderPass(this.scene, this.camera));
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), this.env.night ? 0.55 : 0.32, 0.45, this.env.night ? 0.7 : 0.88);
+      c.addPass(this.bloom); c.addPass(new OutputPass());
+      this.composer = c; this.bloomOn = true; this.resize();
+    } catch (e) { console.warn('bloom off', e); }
   }
 
   start() {
@@ -1307,6 +1346,7 @@ export class World {
     const prs = [1, 0.85, 0.72, 0.64, 0.56, 0.5];
     this.renderer.setPixelRatio(Math.max(0.5, this.basePR * prs[l])); this.resize();
     if (this.shadowOn) this.sun.castShadow = l < 2;
+    this.bloomOn = l < 1;
     if (this.grass) this.grass.visible = l < 3;
     for (const pl of Object.values(this.farPools)) pl.visible = l < 4;
     this.scene.fog.far = this.fogFar * (l >= 5 ? 0.7 : 1);
@@ -1316,6 +1356,7 @@ export class World {
     const el = this.renderer.domElement.parentElement;
     const w = el.clientWidth || 800, h = el.clientHeight || 500;
     this.renderer.setSize(w, h, false);
+    if (this.composer) { this.composer.setPixelRatio(this.renderer.getPixelRatio()); this.composer.setSize(w, h); }
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   }
 
@@ -1331,7 +1372,9 @@ export class World {
   }
 
   dispose() {
+    this.disposed = true;
     this.renderer.setAnimationLoop(null);
+    if (this.composer) this.composer.dispose();
     this.ro.disconnect();
     this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach(m => { if (m.map && !m.map.isCanvasTexture) m.map.dispose(); m.dispose(); }); });
     this.detail.dispose();

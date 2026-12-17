@@ -74,8 +74,25 @@ Fenix: Indoor Bike → Sensors → Add New → pick **ID + lightning bolt** (ANT
 - **Graphics**: High = shadows + longest view; Medium is the phone default. *Keep it smooth* lowers resolution, then shadows, grass, distant trees, view distance to stay above ~30 fps, and raises them again when there is headroom. Rendering is capped at 60 fps. *Show FPS* shows the live frame rate.
 - Keys: Space start/pause, ←/→ shift, V camera, Esc exit.
 
+
+## iPad / iPhone
+
+Safari and every other iOS browser have no Web Bluetooth. Install the free **Bluefy – Web BLE Browser** from the App Store and open the app's address in it. The 3D world works in Bluefy too. Can't install to the Home Screen from Bluefy: open it in Bluefy each time.
+
+## Display
+
+Settings → Display: **Units** (km · km/h or mi · mph, also feet for climbing, map scale, signs in World) and **Text size** (S / M / L / XL, scales the whole app and both ride screens).
+
+## Workouts in World
+
+World → Ride mode → **Workout**, pick a workout. ERG holds the workout watts (soft start works); climbs change your speed in the world, not the resistance. +/− (Click, ← →, on-screen) change intensity. HUD shows target, step, time left and the workout graph. *Ghosts ride % of your target* makes ghosts follow the workout. When the workout ends you keep riding in gears; the ride ends at the finish line.
+
+## Graphics presets
+
+Low / Medium / High / **Ultra (PC)**: Ultra adds glow (bloom), soft long shadows, ~8 km view, denser grass and forests. All presets: filmic colours, smooth terrain with rock texture on steep slopes, sky with sun glow.
+
 ## Files
 
 - `index.html` UI · `app.js` Bluetooth + ride engine · `workout.js` script parser + .zwo import
-- `routes.js` routes, terrain, rivers/lakes/villages, GPX · `world.js` 3D renderer, riders, ghosts, drafting, weather · `props.js` 3D models · `map.js` + `mapworker.js` map · `vendor/three.module.min.js` three.js r170 (MIT)
+- `routes.js` routes, terrain, rivers/lakes/villages, GPX · `world.js` 3D renderer, riders, ghosts, drafting, weather · `props.js` 3D models · `map.js` + `mapworker.js` map · `vendor/three.module.min.js` three.js r170 + `vendor/post/` bloom (MIT)
 - `sw.js` offline cache · `manifest.webmanifest` + icons: installable app

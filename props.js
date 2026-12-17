@@ -30,16 +30,19 @@ export const M = (x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, r
 export function sceneryGeo(type, B) {
   const trunk = '#5B4331';
   const cone = (r, h, y, c) => part(new THREE.ConeGeometry(r, h, 7, 1, true), c, M(0, y, 0));
+  const cone8 = (r, h, y, c) => part(new THREE.ConeGeometry(r, h, 8, 1, true), c, M(0, y, 0, 1, 1, 1, 0, y * 7, 0));
+  const crown = (c1, c2, c3) => [blob(0.36, 0, 0.64, 0, c1, 1, 0.9, 1), blob(0.26, 0.2, 0.8, 0.08, c2), blob(0.24, -0.17, 0.74, -0.12, c3), blob(0.2, 0.02, 0.92, -0.05, c2)];
   const blob = (r, x, y, z, c, sx = 1, sy = 1, sz = 1) => part(new THREE.IcosahedronGeometry(r, 0), c, M(x, y, z, sx, sy, sz));
   const stick = (r0, r1, h, x, y, z, c, rx = 0, rz = 0) => part(new THREE.CylinderGeometry(r1, r0, h, 5), c, M(x, y, z, 1, 1, 1, rx, 0, rz));
   switch (type) {
-    case 'spruce': return merge([stick(0.06, 0.04, 0.25, 0, 0.12, 0, trunk), cone(0.42, 0.46, 0.42, '#2B5532'), cone(0.33, 0.4, 0.64, '#2F5E36'), cone(0.22, 0.34, 0.85, '#33663A')]);
+    case 'spruce': return merge([stick(0.06, 0.04, 0.25, 0, 0.12, 0, trunk), cone8(0.44, 0.36, 0.34, '#28502F'), cone8(0.38, 0.33, 0.5, '#2C5733'), cone8(0.31, 0.3, 0.64, '#305E37'),
+      cone8(0.23, 0.27, 0.78, '#35663B'), cone8(0.14, 0.24, 0.9, '#3A6E40')]);
     case 'snowspruce': return merge([stick(0.06, 0.04, 0.25, 0, 0.12, 0, trunk), cone(0.42, 0.46, 0.42, '#2B4A35'), cone(0.36, 0.2, 0.55, '#EEF3F7'),
       cone(0.33, 0.4, 0.66, '#2E5038'), cone(0.27, 0.18, 0.77, '#F1F5F9'), cone(0.22, 0.34, 0.88, '#E9EFF4')]);
-    case 'round': return merge([stick(0.07, 0.05, 0.45, 0, 0.22, 0, trunk), blob(0.38, 0, 0.66, 0, '#4E8A3A', 1, 0.9, 1), blob(0.25, 0.18, 0.8, 0.1, '#5C9A42')]);
-    case 'autumnA': return merge([stick(0.07, 0.05, 0.45, 0, 0.22, 0, trunk), blob(0.38, 0, 0.66, 0, '#D9772B', 1, 0.9, 1), blob(0.25, 0.18, 0.8, 0.1, '#E58C34')]);
-    case 'autumnB': return merge([stick(0.07, 0.05, 0.45, 0, 0.22, 0, trunk), blob(0.38, 0, 0.66, 0, '#B9432B', 1, 0.9, 1), blob(0.24, -0.15, 0.82, 0.1, '#C8542F')]);
-    case 'autumnC': return merge([stick(0.07, 0.05, 0.45, 0, 0.22, 0, trunk), blob(0.38, 0, 0.66, 0, '#D8B33A', 1, 0.9, 1), blob(0.24, 0.12, 0.84, -0.1, '#E4C449')]);
+    case 'round': return merge([stick(0.07, 0.05, 0.45, 0, 0.22, 0, trunk), ...crown('#4E8A3A', '#5C9A42', '#47803A')]);
+    case 'autumnA': return merge([stick(0.07, 0.05, 0.45, 0, 0.22, 0, trunk), ...crown('#D9772B', '#E58C34', '#C9682A')]);
+    case 'autumnB': return merge([stick(0.07, 0.05, 0.45, 0, 0.22, 0, trunk), ...crown('#B9432B', '#C8542F', '#A93B27')]);
+    case 'autumnC': return merge([stick(0.07, 0.05, 0.45, 0, 0.22, 0, trunk), ...crown('#D8B33A', '#E4C449', '#C9A333')]);
     case 'bush': return merge([blob(0.5, 0, 0.25, 0, '#4F7F38', 1, 0.6, 1), blob(0.3, 0.3, 0.35, 0.1, '#5E9040', 1, 0.7, 1)]);
     case 'juniper': return merge([stick(0.05, 0.04, 0.2, 0, 0.1, 0, trunk), blob(0.42, 0, 0.45, 0, '#4A6338', 0.9, 1.1, 0.9)]);
     case 'deadbush': return merge([stick(0.03, 0.01, 0.6, 0, 0.25, 0, '#8A6E52', 0.5, 0), stick(0.03, 0.01, 0.55, 0, 0.25, 0, '#8A6E52', -0.4, 0.4), stick(0.03, 0.01, 0.5, 0, 0.22, 0, '#7E6449', 0.1, -0.6)]);
