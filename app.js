@@ -52,11 +52,11 @@ function buildGears() {
 }
 buildGears();
 let MODE = store.get('mode', 'erg');                   // 'erg' | 'gears'
-const G = { gear: Math.min(store.get('gear', 9), GEARS.length - 1), grade: 0, speed: 0, dist: 0, p: 0 };
+const G = { gear: Math.min(store.get('gear', 9), GEARS.length - 1), grade: 0, speed: 0, dist: 0, p: 0, cda: 1 };
 
 function roadPower(v, grade) {
   const m = (weight || 75) + 9, g = 9.81, th = Math.atan(grade / 100);
-  return ((0.004 * m * g * Math.cos(th) + m * g * Math.sin(th)) * v + 0.5 * 1.2 * 0.32 * v ** 3) / 0.975;
+  return ((0.004 * m * g * Math.cos(th) + m * g * Math.sin(th)) * v + 0.5 * 1.2 * 0.32 * (G.cda ?? 1) * v ** 3) / 0.975;
 }
 function gearPower(cad) {
   if (cad == null || cad < 15) { G.speed = 0; return 0; }
@@ -260,7 +260,7 @@ function onClickMsg(dv) {
 
 function clickPress(name) {
   const d = name === 'plus' ? 1 : -1;
-  if (MODE === 'gears') shift(d);
+  if (MODE === 'gears' || MODE === 'world') shift(d);
   else if (R.wk) { R.intensity = Math.max(50, Math.min(150, R.intensity + 5 * d)); toast('Intensity ' + R.intensity + '%'); }
   else { man(10 * d); toast(R.manualW + ' W'); }
   if (navigator.vibrate) navigator.vibrate(30);
@@ -392,7 +392,7 @@ function start() {
     if (T.ok) cpWrite([0x07]).catch(() => {});
     return;
   }
-  if (!T.ok && !confirm('Trainer not connected. Start anyway?')) return;
+  if (!T.ok && !(MODE === 'world' && WSET.demo) && !confirm('Trainer not connected. Start anyway?')) return;
   R.t = 0; R.samples = []; R.running = true; R.paused = false; G.dist = 0;
   R.startedAt = Date.now(); T.lastSent = null; resetSoft();
   if (T.ok) cpWrite([0x07]).catch(() => {});
@@ -447,7 +447,16 @@ function tick() {
   }
   const raw = targetNow();
   let tgt;
-  if (MODE === 'gears') {
+  if (MODE === 'world' && WORLD) {
+    // resistance from the route gradient, your gear and drafting
+    const st = WORLD.state();
+    G.grade = Math.round(st.gradeEff * 10) / 10; G.cda = 1 - st.draft;
+    tgt = G.p = gearPower(fresh(live.cad, live.dataAt));
+    G.speed = st.v; G.dist = Math.max(0, st.s - 6);
+    R.softMsg = '';
+    worldHud(st);
+  } else if (MODE === 'gears') {
+    G.cda = 1;
     tgt = G.p = gearPower(fresh(live.cad, live.dataAt));
     R.softMsg = '';
   } else {
@@ -456,8 +465,8 @@ function tick() {
     G.speed = speedFromPower(fresh(live.power, live.dataAt));
   }
   // gears: resistance always follows (also before Start); ERG: only while riding
-  const active = T.ok && !R.paused && (MODE === 'gears' || R.running);
-  if (active && tgt !== T.lastSent && now - T.lastSendAt >= (MODE === 'gears' ? 700 : 1000)) {
+  const active = T.ok && !R.paused && (MODE === 'gears' || MODE === 'world' || R.running);
+  if (active && tgt !== T.lastSent && now - T.lastSendAt >= (MODE !== 'erg' ? 700 : 1000)) {
     T.lastSent = tgt; T.lastSendAt = now;
     setPower(tgt).catch(e => console.warn(e));
   }
@@ -981,12 +990,230 @@ ${pts}
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
+
+// ---------- World mode (3D routes, ghosts) ----------
+let WMOD = null, WORLD = null, WROUTE = null, WSEL = null, prevMode = 'gears', wInit = false, wFilter = 'all';
+const GHOST_COLORS = ['#60A5FA', '#A78BFA', '#2DD4BF', '#F472B6', '#FACC15'];
+const WSET = Object.assign({ ghosts: [70, 80], adapt: 50, difficulty: 100, quality: matchMedia('(pointer: coarse)').matches ? 'medium' : 'high', demo: false, demoW: 200, sel: 0 },
+  store.get('wset', {}));
+const saveW = () => store.set('wset', WSET);
+const routeCache = new Map();
+
+async function wmod() {
+  if (!WMOD) { const [r, w] = await Promise.all([import('./routes.js'), import('./world.js')]); WMOD = Object.assign({}, r, w); }
+  return WMOD;
+}
+function cachedRoute(def) {
+  const key = JSON.stringify(def);
+  if (!routeCache.has(key)) routeCache.set(key, WMOD.buildRoute(def));
+  return routeCache.get(key);
+}
+
+async function initWorldTab() {
+  if (wInit) { drawSel(); return; }
+  wInit = true;
+  await wmod();
+  const B = WMOD.BIOMES;
+  $('#rBiome').innerHTML = '<option value="any">Any</option>' + Object.entries(B).map(([k, b]) => `<option value="${k}">${b.name}</option>`).join('');
+  const used = [...new Set(WMOD.PRESETS.map(p => p.biome))];
+  $('#wFilter').innerHTML = ['all', ...used].map(k => `<button data-f="${k}" class="${k === wFilter ? 'on' : ''}">${k === 'all' ? 'All' : B[k].name}</button>`).join('');
+  $('#wFilter').onclick = e => { const b = e.target.closest('button'); if (!b) return; wFilter = b.dataset.f; [...$('#wFilter').children].forEach(x => x.classList.toggle('on', x === b)); renderRoutes(); };
+  WSEL = WSET.custom || WMOD.PRESETS[Math.min(WSET.sel, WMOD.PRESETS.length - 1)];
+  renderRoutes(); renderGhosts(); wireWorldForm(); drawSel();
+}
+
+function renderRoutes() {
+  const box = $('#wRoutes'), B = WMOD.BIOMES;
+  box.innerHTML = '';
+  const list = WMOD.PRESETS.map((p, i) => [p, i]).filter(([p]) => wFilter === 'all' || p.biome === wFilter);
+  let k = 0;
+  const step = () => {
+    // build a few routes per frame so the page stays responsive
+    const t0 = performance.now();
+    while (k < list.length && performance.now() - t0 < 30) {
+      const [p, i] = list[k++], R = cachedRoute(p);
+      const el = document.createElement('button');
+      el.className = 'rcard' + (WSEL === p ? ' sel' : '');
+      el.innerHTML = `<span class="rn"></span><span class="ri"><span class="bchip"><i style="background:${B[p.biome].chip}"></i>${B[p.biome].name}</span>` +
+        `<span>${(R.length / 1000).toFixed(1)} km</span><span>+${Math.round(R.gain)} m</span>${R.tunnels.length ? `<span>${R.tunnels.length} tunnel${R.tunnels.length > 1 ? 's' : ''}</span>` : ''}</span><canvas></canvas>`;
+      el.querySelector('.rn').textContent = p.name;
+      el.onclick = () => { WSEL = p; WSET.sel = i; WSET.custom = null; saveW(); [...box.children].forEach(c => c.classList.toggle('sel', c === el)); drawSel(); };
+      box.appendChild(el);
+      WMOD.drawProfile(el.querySelector('canvas'), R, null, [], { pad: 2 });
+    }
+    if (k < list.length) requestAnimationFrame(step);
+  };
+  step();
+}
+
+function drawSel() {
+  if (!WMOD || !WSEL) return;
+  const R = cachedRoute(WSEL), B = R.biome;
+  $('#wSelName').textContent = R.name;
+  $('#wSelInfo').textContent = `${B.name} · ${(R.length / 1000).toFixed(1)} km · +${Math.round(R.gain)} m · max ${R.maxGrade.toFixed(1)}%` +
+    (R.tunnels.length ? ` · ${R.tunnels.length} tunnel${R.tunnels.length > 1 ? 's' : ''}` : '') + (R.gravel ? ' · gravel' : '');
+  requestAnimationFrame(() => { WMOD.drawMap($('#wMap'), R); WMOD.drawProfile($('#wProf'), R, null, [], { pad: 4 }); });
+}
+
+function renderGhosts() {
+  $('#gCount').innerHTML = [0, 1, 2, 3, 4, 5].map(n => `<button data-a="set" data-n="${n}" class="${WSET.ghosts.length === n ? 'on' : ''}">${n}</button>`).join('');
+  $('#gRows').innerHTML = WSET.ghosts.map((p, k) => `<div class="grow" style="--gc:${GHOST_COLORS[k]}"><i style="background:${GHOST_COLORS[k]}"></i><span>Ghost ${k + 1}</span>` +
+    `<input type="range" min="40" max="140" step="5" value="${p}" data-k="${k}" aria-label="Ghost ${k + 1} tempo"><b>${p}% · ${Math.round(p / 100 * ftp)} W</b></div>`).join('');
+}
+
+function wireWorldForm() {
+  $('#gCount').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const n = +b.dataset.n;
+    while (WSET.ghosts.length < n) WSET.ghosts.push(WSET.ghosts[WSET.ghosts.length - 1] || 75);
+    WSET.ghosts.length = n; saveW(); renderGhosts();
+  };
+  $('#gRows').oninput = e => {
+    const k = e.target.dataset.k; if (k == null) return;
+    WSET.ghosts[k] = +e.target.value; saveW();
+    e.target.nextElementSibling.textContent = `${e.target.value}% · ${Math.round(e.target.value / 100 * ftp)} W`;
+  };
+  document.querySelectorAll('[data-gp]').forEach(b => b.onclick = () => {
+    const n = Math.max(1, WSET.ghosts.length), t = b.dataset.gp;
+    WSET.ghosts = Array.from({ length: n }, (_, k) => t === 'easy' ? 65 : t === 'tempo' ? 80 : t === 'thr' ? 95 : Math.round((65 + (n > 1 ? k * 40 / (n - 1) : 20)) / 5) * 5);
+    saveW(); renderGhosts();
+  });
+  const bindRange = (id, key, fmtV) => { const el = $(id), out = $(id + 'V'); el.value = WSET[key]; out.textContent = fmtV(WSET[key]); el.oninput = () => { WSET[key] = +el.value; out.textContent = fmtV(+el.value); saveW(); }; };
+  bindRange('#gAdapt', 'adapt', v => v + '%');
+  bindRange('#wDiff', 'difficulty', v => v + '%');
+  $('#wQual').value = WSET.quality; $('#wQual').onchange = () => { WSET.quality = $('#wQual').value; saveW(); };
+  $('#wDemo').checked = WSET.demo; $('#wDemo').onchange = () => { WSET.demo = $('#wDemo').checked; saveW(); };
+  $('#wDemoW').value = WSET.demoW; $('#wDemoW').onchange = () => { WSET.demoW = Math.max(50, Math.min(600, +$('#wDemoW').value || 200)); saveW(); };
+  $('#rKm').oninput = () => { $('#rKmV').textContent = $('#rKm').value + ' km'; };
+  $('#rDice').onclick = () => { $('#rSeed').value = (Math.random() * 1e6) | 0; };
+  $('#rGen').onclick = () => {
+    const def = WMOD.randomDef({
+      biome: $('#rBiome').value, profile: $('#rProfile').value, km: +$('#rKm').value, seed: +$('#rSeed').value || undefined,
+      tunnels: $('#rTun').checked ? 2 : 0, switchbacks: $('#rSw').checked, gravel: $('#rGravel').checked,
+    });
+    WSEL = def; WSET.custom = def; saveW();
+    [...$('#wRoutes').children].forEach(c => c.classList.remove('sel'));
+    drawSel();
+    $('#wSel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+  $('#wGo').onclick = startWorld;
+  $('#hStart').onclick = start;
+  $('#hExit').onclick = exitWorld;
+  $('#hView').onclick = () => WORLD && WORLD.cycleView();
+  $('#hGearDn').onclick = () => shift(-1); $('#hGearUp').onclick = () => shift(1);
+}
+
+let wClimb = 0, wLastE = null, wLastDraw = 0;
+async function startWorld() {
+  await wmod();
+  if (R.running && !confirm('A ride is in progress. End it and start this route?')) return;
+  if (R.running) finish(false);
+  document.body.classList.add('wfull');
+  $('#wSetup').hidden = true; $('#wRide').hidden = false; $('#hLoad').hidden = false; $('#hLoad').style.display = ''; $('#hFin').hidden = true;
+  await new Promise(r => setTimeout(r, 30));
+  WROUTE = cachedRoute(WSEL);
+  prevMode = MODE === 'world' ? prevMode : MODE;
+  MODE = 'world'; T.lastSent = null; resetSoft();
+  if (T.ok) cpWrite([0x07]).catch(() => {});
+  try {
+    WORLD = new WMOD.World($('#wCanvas'), WROUTE, {
+      quality: WSET.quality, ftp, weight: weight || 75, difficulty: WSET.difficulty, adapt: WSET.adapt / 100,
+      ghosts: WSET.ghosts.map((p, k) => ({ pct: p, color: GHOST_COLORS[k], name: 'Ghost ' + (k + 1) })),
+      getInput: () => {
+        const p = fresh(live.power, live.dataAt), c = fresh(live.cad, live.dataAt);
+        if (p == null && WSET.demo) return { power: WSET.demoW, cadence: 88 };
+        return { power: p, cadence: c };
+      },
+      isRunning: () => R.running && !R.paused,
+      onFinish: worldFinished,
+    });
+  } catch (e) {
+    alert('Could not start 3D: ' + e.message); exitWorld(true); return;
+  }
+  WORLD.start();
+  R.name = WROUTE.name; R.wk = null; R.tree = null; R.t = 0; R.samples = [];
+  wClimb = 0; wLastE = null;
+  $('#hLoad').style.display = 'none';
+  $('#hRoute').textContent = WROUTE.name;
+  const noData = !T.ok && !WSET.demo;
+  showHudMsg(noData ? 'No trainer connected. Turn on "Preview without trainer" to ride with set watts, or connect the Kickr.' : 'Press Start (or Space) to roll out', noData ? 6000 : 2500);
+}
+
+let hudMsgT = 0;
+function showHudMsg(text, ms = 2500) {
+  const el = $('#hMsg'); el.textContent = text; el.style.display = 'block';
+  clearTimeout(hudMsgT); hudMsgT = setTimeout(() => { el.style.display = 'none'; }, ms);
+}
+
+function worldFinished() {
+  const st = WORLD.state(), me = st.riders.find(r => r.me);
+  finish(false);
+  const ahead = st.riders.filter(r => !r.me && r.s >= me.s).length;
+  const ps = R.samples.filter(x => x.p != null).map(x => x.p), ap = ps.length ? Math.round(ps.reduce((a, b) => a + b, 0) / ps.length) : 0;
+  const el = $('#hFin');
+  el.innerHTML = `<h3>Finished! 🏁</h3><div class="stat"><div><b>${fmt(R.t)}</b>Time</div><div><b>${ap} W</b>Avg power</div><div><b>${Math.round(wClimb)} m</b>Climbed</div>` +
+    `<div><b>${ahead + 1} / ${st.riders.length}</b>Place</div></div><div class="row"><button class="b" id="finAgain">Ride again</button><button class="b p" id="finExit">Back to routes</button></div>`;
+  el.hidden = false;
+  $('#finAgain').onclick = () => { exitWorld(true); startWorld(); };
+  $('#finExit').onclick = () => exitWorld(true);
+}
+
+function exitWorld(force) {
+  if (!force && R.running && !confirm('End this ride?')) return;
+  if (R.running) finish(false);
+  if (WORLD) { WORLD.dispose(); WORLD = null; }
+  MODE = prevMode || 'gears'; G.cda = 1; G.grade = 0; T.lastSent = null;
+  if (T.ok && MODE === 'erg') cpWrite([0x08, 0x01]).catch(() => {});
+  document.body.classList.remove('wfull');
+  $('#wRide').hidden = true; $('#wSetup').hidden = false;
+  showTab('world');
+}
+
+function worldHud(st) {
+  const me = st.riders.find(r => r.me);
+  if (wLastE != null && R.running && st.elev > wLastE) wClimb += st.elev - wLastE;
+  wLastE = st.elev;
+  const p3 = power3s(), cad = fresh(live.cad, live.dataAt), hr = fresh(live.hr, live.hrAt);
+  const demo = p3 == null && WSET.demo;
+  $('#hPow').textContent = demo ? WSET.demoW : p3 == null ? '--' : Math.round(p3);
+  $('#hWkg').textContent = weight && (p3 || demo) ? ((demo ? WSET.demoW : p3) / weight).toFixed(2) + ' W/kg' : demo ? 'preview' : '';
+  $('#hCad').textContent = cad == null ? (demo ? 88 : '--') : Math.round(cad);
+  $('#hHR').textContent = hr == null ? '--' : hr;
+  $('#hDist').textContent = (Math.max(0, st.s - 6) / 1000).toFixed(2) + ' km';
+  $('#hTime').textContent = fmt(R.t);
+  $('#hClimb').textContent = Math.round(wClimb) + ' m';
+  $('#hSpd').textContent = (st.v * 3.6).toFixed(1) + ' km/h';
+  $('#hLeft').textContent = ((WROUTE.length - st.s) / 1000).toFixed(1) + ' km';
+  const g = st.gradeEff;
+  $('#hGrade').textContent = (g >= 0 ? '' : '−') + Math.abs(g).toFixed(1) + '%';
+  $('#hGrade').style.color = g < 3 ? '#34D399' : g < 6 ? '#FACC15' : g < 9 ? '#FB923C' : '#F87171';
+  $('#hGear').textContent = G.gear + 1;
+  const lab = !R.running ? 'Start' : R.paused ? 'Resume' : 'Pause';
+  if ($('#hStart').textContent !== lab) $('#hStart').textContent = lab;
+  const dr = $('#hDraft');
+  if (st.draft > 0.04) { dr.style.display = 'block'; dr.textContent = `Drafting · air drag −${Math.round(st.draft * 100)}%`; } else dr.style.display = 'none';
+  const now = performance.now();
+  if (now - wLastDraw > 400) {
+    wLastDraw = now;
+    const list = [...st.riders].sort((a, b) => b.s - a.s);
+    $('#hRiders').innerHTML = list.map(r => {
+      const gap = r.s - me.s, gt = r.me ? '' : (gap >= 0 ? '+' : '−') + Math.abs(Math.round(gap)) + ' m';
+      return `<div class="hr${r.me ? ' me' : ''}"><i style="background:${r.color}"></i><span>${r.me ? 'You' : r.name}${r.draft > 0.04 ? ' <span class="dr">draft</span>' : ''}</span>` +
+        `<em>${gt}</em><em>${weight ? (r.P / weight).toFixed(1) : Math.round(r.P)}${weight ? '' : ' W'}</em></div>`;
+    }).join('');
+    const others = st.riders.filter(r => !r.me);
+    WMOD.drawMap($('#hMap'), WROUTE, me.s, others, true);
+    WMOD.drawProfile($('#hProf'), WROUTE, me.s, others, { pad: 4, top: 16 });
+  }
+}
+
 // ---------- wiring ----------
 function showTab(id) {
   document.querySelectorAll('section').forEach(s => s.classList.toggle('act', s.id === id));
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('act', b.dataset.tab === id));
   lastChart = 0;
   if (id === 'workouts') renderList();
+  if (id === 'world') initWorldTab();
 }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
@@ -1050,6 +1277,15 @@ $('#btnSoft').onclick = () => {
 
 // keyboard shortcuts (PC), only on the Ride tab and not while typing
 document.addEventListener('keydown', e => {
+  if (WORLD && !e.target.matches('input, textarea, select')) {
+    const k = e.key;
+    if (k === ' ') start();
+    else if (k === 'ArrowLeft' || k === 'ArrowRight') shift(k === 'ArrowRight' ? 1 : -1);
+    else if (k === 'v' || k === 'V') WORLD.cycleView();
+    else if (k === 'Escape') exitWorld();
+    else return;
+    e.preventDefault(); return;
+  }
   if (!$('#ride').classList.contains('act') || e.target.matches('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key;
   if (k === ' ') start();

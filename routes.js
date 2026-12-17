@@ -1,0 +1,532 @@
+// Route generator, biomes and terrain for World mode.
+// Pure JS (no three.js) so it can be tested in node.
+
+// ---------- seeded random + noise ----------
+export function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function makeNoise(seed) {
+  const r = mulberry32(seed);
+  const p = new Uint16Array(512), g = new Float32Array(256);
+  for (let i = 0; i < 256; i++) { p[i] = i; g[i] = r() * 2 - 1; }
+  for (let i = 255; i > 0; i--) { const j = (r() * (i + 1)) | 0; const t = p[i]; p[i] = p[j]; p[j] = t; }
+  for (let i = 0; i < 256; i++) p[i + 256] = p[i];
+  const n2 = (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    const X = xi & 255, Y = yi & 255;
+    const a = g[p[p[X] + Y]], b = g[p[p[X + 1] + Y]], c = g[p[p[X] + Y + 1]], d = g[p[p[X + 1] + Y + 1]];
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  };
+  n2.fbm = (x, y, oct = 4) => {
+    let s = 0, a = 1, f = 1, t = 0;
+    for (let i = 0; i < oct; i++) { s += a * n2(x * f + i * 17.3, y * f - i * 9.1); t += a; a *= 0.5; f *= 2.03; }
+    return s / t;
+  };
+  n2.ridged = (x, y, oct = 4) => {
+    let s = 0, a = 1, f = 1, t = 0;
+    for (let i = 0; i < oct; i++) { s += a * (1 - Math.abs(n2(x * f + i * 31.7, y * f + i * 7.7))); t += a; a *= 0.5; f *= 2.1; }
+    return s / t;
+  };
+  return n2;
+}
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const hex = h => { const n = parseInt(h.slice(1), 16); return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
+
+// ---------- biomes ----------
+// side(ctx): terrain height relative to the road at lateral offset d (negative side = valley/water side)
+// ground(ctx): vertex colour. scenery: what grows where (density per m² at full forest mask).
+export const BIOMES = {
+  spruce: {
+    name: 'Spruce forest', chip: '#2F6B3A', sky: ['#4A7FC0', '#CFE0EE'], fog: '#BFD2E0', far: 2600, sun: [0.5, 0.8, 0.3],
+    hills: 40, slopeL: 0.16, slopeR: 0.10, mtn: 420, base: 650, road: 'asphalt',
+    grass: '#3E6E35', grass2: '#4D7F3A', rock: '#6E7072', forestTint: 0.55,
+    scenery: [['spruce', 0.0045], ['rock', 0.0003]], forest: 0.25,
+  },
+  leaf: {
+    name: 'Leaf forest', chip: '#5E9E3E', sky: ['#5B8FD0', '#DCE9F2'], fog: '#C9DCE6', far: 2400, sun: [0.4, 0.85, 0.4],
+    hills: 28, slopeL: 0.08, slopeR: 0.08, mtn: 180, base: 320, road: 'asphalt',
+    grass: '#5C9442', grass2: '#6FA64A', rock: '#7B7B74', forestTint: 0.6,
+    scenery: [['round', 0.004], ['bush', 0.0012]], forest: 0.1,
+  },
+  autumn: {
+    name: 'Autumn forest', chip: '#D2691E', sky: ['#6E93C4', '#F1E2C8'], fog: '#E3D6C2', far: 2300, sun: [0.6, 0.55, 0.4],
+    hills: 30, slopeL: 0.1, slopeR: 0.07, mtn: 220, base: 380, road: 'asphalt',
+    grass: '#8C8A3E', grass2: '#A4893F', rock: '#7D746A', forestTint: 0.5,
+    scenery: [['autumnA', 0.0016], ['autumnB', 0.0014], ['autumnC', 0.0012], ['spruce', 0.0004]], forest: 0.1,
+  },
+  desert: {
+    name: 'Desert', chip: '#D9A75B', sky: ['#6FA3D6', '#F3E2C4'], fog: '#EBD8B8', far: 3600, sun: [0.3, 0.7, -0.5],
+    hills: 10, dunes: 18, mesas: 140, slopeL: 0.02, slopeR: 0.02, mtn: 0, base: 520, road: 'asphalt', roadTone: 0.85,
+    grass: '#D9B37A', grass2: '#E6C58C', rock: '#B06A3E', forestTint: 0,
+    scenery: [['cactus', 0.0006], ['rock', 0.0005], ['deadbush', 0.0006]], forest: -1,
+  },
+  canyon: {
+    name: 'Red canyon', chip: '#B4532A', sky: ['#4F86C6', '#F0D8B6'], fog: '#E2C4A0', far: 3000, sun: [0.7, 0.6, 0.2],
+    hills: 6, canyon: 75, slopeL: 0, slopeR: 0, mtn: 0, base: 900, road: 'asphalt', roadTone: 0.9,
+    grass: '#C98A56', grass2: '#D49A62', rock: '#A9532E', forestTint: 0,
+    scenery: [['rock', 0.0008], ['deadbush', 0.0007], ['juniper', 0.0005]], forest: -1,
+  },
+  alpine: {
+    name: 'Alpine pass', chip: '#7E8C9A', sky: ['#3C78C8', '#D6E5F2'], fog: '#C9D8E6', far: 3400, sun: [0.5, 0.75, 0.35],
+    hills: 45, slopeL: 0.32, slopeR: 0.26, mtn: 950, base: 1100, road: 'asphalt', rail: true, poles: true,
+    grass: '#5C8A45', grass2: '#7A9A52', rock: '#7A7D80', snow: true, forestTint: 0.45,
+    scenery: [['spruce', 0.003], ['rock', 0.0008]], forest: 0.15, treeline: 1900,
+  },
+  coast: {
+    name: 'Sea cliffs', chip: '#2E86C1', sky: ['#3F86D0', '#D8EAF5'], fog: '#CFE1EE', far: 3200, sun: [0.4, 0.8, 0.4],
+    hills: 30, slopeL: 0.2, slopeR: 0.1, mtn: 300, base: 60, road: 'asphalt', rail: true,
+    water: { side: -1, drop: 0.55, depth: 22, color: '#2C7FB8' },
+    grass: '#6B9447', grass2: '#829E52', rock: '#8B8577', sand: '#D9C79A', forestTint: 0.35,
+    scenery: [['umbrella', 0.0012], ['bush', 0.0012], ['rock', 0.0004]], forest: 0.0,
+  },
+  gravel: {
+    name: 'Gravel backroads', chip: '#9C7A4C', sky: ['#5A8BC9', '#E2EBF0'], fog: '#D3DFE4', far: 2400, sun: [0.45, 0.8, 0.3],
+    hills: 26, slopeL: 0.06, slopeR: 0.05, mtn: 150, base: 420, road: 'gravel',
+    grass: '#6E9A48', grass2: '#8DAA55', rock: '#86806F', forestTint: 0.5,
+    scenery: [['round', 0.0016], ['spruce', 0.0012], ['bush', 0.0015], ['hay', 0.0002]], forest: 0.15,
+  },
+  farmland: {
+    name: 'Farmland', chip: '#C9B04A', sky: ['#5F95D6', '#E5EEF4'], fog: '#D6E2EA', far: 3000, sun: [0.5, 0.8, 0.3],
+    hills: 7, slopeL: 0.01, slopeR: 0.01, mtn: 120, base: 180, road: 'asphalt', fields: true,
+    grass: '#7DA84E', grass2: '#A9B95A', rock: '#8B8676', forestTint: 0.4,
+    scenery: [['poplar', 0.0006], ['house', 0.00008], ['hay', 0.0004], ['round', 0.0004]], forest: 0.45,
+  },
+  winter: {
+    name: 'Winter forest', chip: '#C7D6E6', sky: ['#8FA6BF', '#E6ECF1'], fog: '#DCE4EB', far: 2000, sun: [0.3, 0.6, 0.6],
+    hills: 32, slopeL: 0.12, slopeR: 0.08, mtn: 450, base: 900, road: 'asphalt', poles: true, snowAll: true, roadTone: 1.05,
+    grass: '#EEF3F8', grass2: '#DFE7EF', rock: '#8E959C', forestTint: 0.25,
+    scenery: [['snowspruce', 0.0035], ['rock', 0.0002]], forest: 0.2,
+  },
+  volcanic: {
+    name: 'Volcanic fields', chip: '#3A3330', sky: ['#43507A', '#F0A77A'], fog: '#C9967E', far: 2800, sun: [-0.6, 0.35, 0.5], sunColor: '#FFC48A',
+    hills: 36, ridgedHills: true, slopeL: 0.12, slopeR: 0.08, mtn: 0, volcano: 1100, base: 700, road: 'asphalt',
+    grass: '#3B3532', grass2: '#4A403A', rock: '#2B2624', lava: true, forestTint: 0,
+    scenery: [['rock', 0.0009], ['deadtree', 0.0003]], forest: -1,
+  },
+  tropical: {
+    name: 'Tropical lagoon', chip: '#18B4A8', sky: ['#2E8FE0', '#DFF3F7'], fog: '#CFEBF0', far: 3000, sun: [0.3, 0.9, 0.3],
+    hills: 22, slopeL: 0.14, slopeR: 0.05, mtn: 260, base: 14, road: 'asphalt',
+    water: { side: -1, drop: 0.18, depth: 8, color: '#1FB5B0' },
+    grass: '#4E9A3C', grass2: '#62AE45', rock: '#7F7A68', sand: '#EEDDB0', forestTint: 0.4,
+    scenery: [['palm', 0.0016], ['bush', 0.0014]], forest: -0.1,
+  },
+  savanna: {
+    name: 'Savanna', chip: '#C9A44A', sky: ['#4F8CD0', '#F2E6C8'], fog: '#E6DABE', far: 3600, sun: [0.4, 0.8, 0.3],
+    hills: 9, slopeL: 0.02, slopeR: 0.02, mtn: 0, mesas: 60, base: 1300, road: 'gravel',
+    grass: '#C2A653', grass2: '#B89A48', rock: '#8E6E4E', forestTint: 0.15,
+    scenery: [['acacia', 0.0005], ['bush', 0.0005], ['rock', 0.0002]], forest: -0.2,
+  },
+  mediterranean: {
+    name: 'Mediterranean hills', chip: '#9AA45A', sky: ['#3E86D4', '#EAF1F4'], fog: '#DDE8EE', far: 3400, sun: [0.4, 0.8, 0.4],
+    hills: 36, slopeL: 0.14, slopeR: 0.05, mtn: 260, base: 120, road: 'asphalt', rail: true,
+    water: { side: -1, drop: 0.16, depth: 30, color: '#2A78B5' },
+    grass: '#94A057', grass2: '#A9A765', rock: '#B5A98F', sand: '#DCCB9E', forestTint: 0.35,
+    scenery: [['olive', 0.0018], ['cypress', 0.0008], ['house', 0.00006]], forest: 0.0,
+  },
+  lakeside: {
+    name: 'Lakeside', chip: '#3D8BC2', sky: ['#4C88CC', '#DCE9F2'], fog: '#CADBE7', far: 3000, sun: [0.45, 0.8, 0.35],
+    hills: 34, slopeL: 0.2, slopeR: 0.1, mtn: 650, base: 420, road: 'asphalt', rail: true,
+    water: { side: -1, drop: 0.4, depth: 18, color: '#2F6FA6' },
+    grass: '#4E8A3E', grass2: '#5F9946', rock: '#7A7C7C', sand: '#C9BE96', snow: true, forestTint: 0.5,
+    scenery: [['spruce', 0.0025], ['round', 0.001]], forest: 0.1,
+  },
+};
+for (const [id, b] of Object.entries(BIOMES)) {
+  b.id = id;
+  for (const k of ['grass', 'grass2', 'rock', 'sand']) if (b[k]) b['_' + k] = hex(b[k]);
+}
+
+// ---------- preset routes ----------
+// profile: flat | rolling | hilly | climb | pass | mountain
+export const PRESETS = [
+  { name: 'Spruce Valley Loop', biome: 'spruce', seed: 11, km: 18, profile: 'rolling' },
+  { name: 'Hochwald Climb', biome: 'spruce', seed: 23, km: 12, profile: 'climb', switchbacks: true },
+  { name: 'Beech Lane', biome: 'leaf', seed: 31, km: 15, profile: 'rolling' },
+  { name: 'Oakwood Hills', biome: 'leaf', seed: 47, km: 24, profile: 'hilly' },
+  { name: 'Golden October', biome: 'autumn', seed: 53, km: 20, profile: 'rolling' },
+  { name: 'Maple Ridge', biome: 'autumn', seed: 59, km: 16, profile: 'hilly' },
+  { name: 'Dune Highway', biome: 'desert', seed: 61, km: 30, profile: 'flat' },
+  { name: 'Mesa Rollers', biome: 'desert', seed: 67, km: 22, profile: 'rolling' },
+  { name: 'Red Canyon Run', biome: 'canyon', seed: 71, km: 25, profile: 'rolling', tunnels: 2 },
+  { name: 'Col des Nuages', biome: 'alpine', seed: 79, km: 22, profile: 'pass', switchbacks: true, tunnels: 1 },
+  { name: 'Glacier Road', biome: 'alpine', seed: 83, km: 14, profile: 'climb', switchbacks: true },
+  { name: 'Tunnel Gorge', biome: 'alpine', seed: 89, km: 18, profile: 'mountain', tunnels: 4 },
+  { name: 'Cliffside Corniche', biome: 'coast', seed: 97, km: 26, profile: 'hilly', tunnels: 2 },
+  { name: 'Lighthouse Sprint', biome: 'coast', seed: 101, km: 10, profile: 'rolling' },
+  { name: 'Dusty Gravel 40', biome: 'gravel', seed: 103, km: 40, profile: 'hilly' },
+  { name: 'Forest Gravel Climb', biome: 'gravel', seed: 107, km: 11, profile: 'climb' },
+  { name: 'Harvest Flats', biome: 'farmland', seed: 109, km: 30, profile: 'flat' },
+  { name: 'Frozen Pines', biome: 'winter', seed: 113, km: 16, profile: 'rolling' },
+  { name: 'Ash & Fire', biome: 'volcanic', seed: 127, km: 20, profile: 'climb', switchbacks: true },
+  { name: 'Lagoon Loop', biome: 'tropical', seed: 131, km: 18, profile: 'flat' },
+  { name: 'Acacia Plains', biome: 'savanna', seed: 137, km: 28, profile: 'rolling' },
+  { name: 'Olive Coast', biome: 'mediterranean', seed: 139, km: 24, profile: 'hilly', tunnels: 1 },
+  { name: 'Lakeshore Drive', biome: 'lakeside', seed: 149, km: 20, profile: 'rolling', tunnels: 1 },
+  { name: 'Alpine Lake Climb', biome: 'lakeside', seed: 151, km: 13, profile: 'climb', switchbacks: true },
+];
+
+// ---------- profile ----------
+function profileGrades(type, L, r, maxG) {
+  const n = Math.ceil(L / 10) + 1, g = new Float32Array(n);
+  const ph = [r() * 6.28, r() * 6.28, r() * 6.28];
+  let seg = 0, segG = 0, segEnd = 0, sign = r() < 0.5 ? 1 : -1;
+  for (let i = 0; i < n; i++) {
+    const s = i * 10, f = s / L;
+    let v = 0;
+    switch (type) {
+      case 'flat': v = 0.8 * Math.sin(s / 900 + ph[0]) + 0.4 * Math.sin(s / 310 + ph[1]); break;
+      case 'rolling': v = 3.2 * Math.sin(s / 520 + ph[0]) + 1.4 * Math.sin(s / 190 + ph[1]); break;
+      case 'hilly':
+        if (s >= segEnd) { seg = 400 + r() * 1200; segEnd = s + seg; sign = -sign; segG = sign * (2 + r() * 6); }
+        v = segG + 0.8 * Math.sin(s / 120 + ph[2]); break;
+      case 'climb':
+        if (f < 0.06) v = 0.8;
+        else if (f > 0.96) v = 1;
+        else { if (s >= segEnd) { segEnd = s + 200 + r() * 500; segG = 5 + r() * 4; } v = segG; }
+        break;
+      case 'pass':
+        if (f < 0.05) v = 1;
+        else if (f < 0.5) { if (s >= segEnd) { segEnd = s + 200 + r() * 500; segG = 5.5 + r() * 3.5; } v = segG; }
+        else if (f < 0.53) v = 0.5;
+        else if (f < 0.97) { if (s >= segEnd) { segEnd = s + 200 + r() * 500; segG = -(5 + r() * 3.5); } v = segG; }
+        else v = 0;
+        break;
+      case 'mountain':
+        if (s >= segEnd) { seg = 1500 + r() * 3000; segEnd = s + seg; sign = -sign; segG = sign * (3 + r() * 4); }
+        v = segG + Math.sin(s / 150 + ph[1]); break;
+    }
+    g[i] = v;
+  }
+  // smooth (moving average 250 m) and clamp
+  const out = new Float32Array(n), w = 12;
+  for (let i = 0; i < n; i++) {
+    let a = 0, c = 0;
+    for (let k = -w; k <= w; k++) { const j = i + k; if (j >= 0 && j < n) { a += g[j]; c++; } }
+    out[i] = clamp(a / c, -maxG, maxG);
+  }
+  return out;
+}
+
+function selfClear(X, Z, SW, N) {
+  // smallest distance between two parts of the route that are >600 m apart along it (switchbacks excluded)
+  const C = 80, grid = new Map();
+  let minD = 1e9;
+  for (let j = 0; j < N; j += 10) {
+    const cx = Math.floor(X[j] / C), cz = Math.floor(Z[j] / C);
+    if (!SW[j]) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const arr = grid.get((cx + a) * 100003 + cz + b); if (!arr) continue;
+      for (const k of arr) { if (j - k < 300 || SW[k]) continue; const d = Math.hypot(X[j] - X[k], Z[j] - Z[k]); if (d < minD) minD = d; }
+    }
+    const key = cx * 100003 + cz; let arr = grid.get(key); if (!arr) grid.set(key, arr = []); arr.push(j);
+  }
+  return minD;
+}
+
+// ---------- route builder ----------
+export function buildRoute(def) {
+  const B = BIOMES[def.biome] || BIOMES.spruce;
+  const r = mulberry32((def.seed * 7919 + 13) | 0);
+  const L = Math.max(2000, def.km * 1000), ds = 2, N = Math.floor(L / ds) + 1;
+  const gravel = def.gravel || B.road === 'gravel';
+  const grades = profileGrades(def.profile || 'rolling', L, r, gravel ? 13 : 11);
+  const gradeAt = s => grades[Math.min(grades.length - 1, Math.round(s / 10))];
+
+  // switchback zones: steep stretches
+  const zones = [];
+  if (def.switchbacks) {
+    let run = 0, start = 0;
+    for (let s = 0; s < L; s += 10) {
+      if (gradeAt(s) > 5.5) { if (!run) start = s; run += 10; } else run = 0;
+      if (run >= 1400 && zones.length < 2 && (!zones.length || start > zones[zones.length - 1].end + 1500)) {
+        const legs = 4 + Math.floor(r() * 4), leg = 150 + r() * 110, R = 13;
+        const len = 100 + legs * (leg + Math.PI * R) + 100;
+        if (start + 200 + len < L - 300) { zones.push({ start: start + 200, end: start + 200 + len, legs, leg, R }); run = 0; s = start + 200 + len; }
+      }
+    }
+  }
+
+  const E = new Float32Array(N), T = new Uint8Array(N);
+  let X, Z, H, SW;
+  for (let variant = 0; variant < 25; variant++) {
+  X = new Float64Array(N); Z = new Float64Array(N); H = new Float32Array(N); SW = new Uint8Array(N);
+  const curv = makeNoise(def.seed + 5 + variant * 101);
+  const kmax = (def.profile === 'flat' ? 0.0026 : 0.0042) * (1 - Math.min(0.5, variant * 0.03));
+  let x = 0, z = 0, h = (def.seed * 0.618 + variant * 1.3) % (Math.PI * 2);
+  // spatial hash for self-avoidance
+  const avoid = new Map(), AC = 60;
+  const akey = (ix, iz) => ix * 100003 + iz;
+  let zi = 0, zState = null;
+  for (let i = 0; i < N; i++) {
+    const s = i * ds;
+    X[i] = x; Z[i] = z; H[i] = h;
+    let k = kmax * curv.fbm(s / 650, 0.5, 3) * 1.6;
+    // switchback state machine
+    const zn = zones[zi];
+    if (zn && s >= zn.start && s < zn.end) {
+      SW[i] = 1;
+      if (!zState) zState = { base: h, phase: 0, t: 0, dir: r() < 0.5 ? 1 : -1, leg: 0 };
+      const st = zState, u = s - zn.start;
+      // plan: 50 m turn in (+80deg), then legs with hairpins, then turn out
+      const inLen = 60, hp = Math.PI * zn.R;
+      if (u < inLen) k = st.dir * (80 * Math.PI / 180) / inLen;
+      else {
+        const v = u - inLen, per = zn.leg + hp, li = Math.floor(v / per), w = v - li * per;
+        if (li < zn.legs) k = w < zn.leg ? 0 : (li % 2 ? 1 : -1) * st.dir * Math.PI / hp;
+        else {
+          const outU = v - zn.legs * per;
+          const legsDir = zn.legs % 2 ? -1 : 1;
+          k = outU < inLen ? -legsDir * st.dir * (80 * Math.PI / 180) / inLen : 0;
+        }
+      }
+    } else {
+      if (zState && zn && s >= zn.end) { zState = null; zi++; }
+      // steer away from earlier route: look ahead at two distances
+      for (const [la, rad, pw] of [[70, 150, 0.016], [160, 190, 0.009]]) {
+        const lx = x + Math.cos(h) * la, lz = z + Math.sin(h) * la;
+        const cx = Math.floor(lx / AC), cz = Math.floor(lz / AC);
+        let near = null, nd = rad * rad;
+        for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) {
+          const arr = avoid.get(akey(cx + a, cz + b)); if (!arr) continue;
+          for (const j of arr) { if (i - j < 300) continue; const dd = (X[j] - lx) ** 2 + (Z[j] - lz) ** 2; if (dd < nd) { nd = dd; near = j; } }
+        }
+        if (near !== null) {
+          const cross = Math.cos(h) * (Z[near] - z) - Math.sin(h) * (X[near] - x);
+          k += (cross > 0 ? -1 : 1) * pw * (1.4 - Math.sqrt(nd) / rad);
+        }
+      }
+      k = clamp(k, -0.03, 0.03);
+    }
+    if (i % 5 === 0) {
+      const kk = akey(Math.floor(x / AC), Math.floor(z / AC));
+      let arr = avoid.get(kk); if (!arr) avoid.set(kk, arr = []); arr.push(i);
+    }
+    h += k * ds;
+    x += Math.cos(h) * ds; z += Math.sin(h) * ds;
+  }
+  if (selfClear(X, Z, SW, N) >= 70) break;
+  }
+
+  // elevation
+  let e = B.base;
+  for (let i = 0; i < N; i++) { E[i] = e; e += gradeAt(i * ds) / 100 * ds; }
+  let minE = Infinity, maxE = -Infinity;
+  for (let i = 0; i < N; i++) { minE = Math.min(minE, E[i]); maxE = Math.max(maxE, E[i]); }
+  let water = null;
+  if (B.water) {
+    // keep the road at least ~12 m above the water
+    const lift = Math.max(0, B.base - minE);
+    for (let i = 0; i < N; i++) E[i] += lift;
+    minE += lift; maxE += lift;
+    water = { level: minE - (B.water.depth || 20), color: B.water.color, side: B.water.side, drop: B.water.drop };
+  }
+
+  // tunnels
+  const tunnels = [];
+  const want = def.tunnels || 0;
+  for (let tries = 0; tunnels.length < want && tries < 200; tries++) {
+    const len = 250 + r() * 450, s0 = 1200 + r() * (L - 3000);
+    const i0 = Math.floor(s0 / ds), i1 = Math.floor((s0 + len) / ds);
+    if (i1 >= N - 50) continue;
+    let ok = true;
+    for (let i = i0 - 400; i <= i1 + 400 && ok; i++) if (i >= 0 && i < N && (SW[i] || T[i])) ok = false;
+    if (!ok) continue;
+    tunnels.push([i0, i1]);
+    for (let i = i0; i <= i1; i++) T[i] = 1;
+  }
+  tunnels.sort((a, b) => a[0] - b[0]);
+
+  // smoothed gradient (%)
+  const G = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const a = Math.max(0, i - 5), b = Math.min(N - 1, i + 5);
+    G[i] = (E[b] - E[a]) / ((b - a) * ds) * 100;
+  }
+  let gain = 0;
+  for (let i = 1; i < N; i++) if (E[i] > E[i - 1]) gain += E[i] - E[i - 1];
+
+  const route = {
+    def, name: def.name || 'Random route', biome: B, gravel, N, ds, length: (N - 1) * ds,
+    X, Z, E, H, G, T, SW, tunnels, water, minE, maxE, gain,
+    maxGrade: Math.max(...Array.from(G).map(Math.abs)),
+    snowLine: B.snowAll ? -1e9 : B.snow ? maxE + 60 : 1e9,
+    noise: makeNoise(def.seed * 3 + 1), noise2: makeNoise(def.seed * 5 + 2),
+  };
+  buildIndex(route);
+  return route;
+}
+
+// ---------- nearest-point index ----------
+function buildIndex(R) {
+  const C = 32, hash = new Map(), coarse = [];
+  for (let i = 0; i < R.N; i += 2) {
+    const k = Math.floor(R.X[i] / C) * 100003 + Math.floor(R.Z[i] / C);
+    let a = hash.get(k); if (!a) hash.set(k, a = []); a.push(i);
+    if (i % 24 === 0) coarse.push(i);
+  }
+  R._hash = hash; R._coarse = coarse; R._cc = new Map();
+}
+
+// fills out = {i, d, dist}; d = signed lateral offset (positive = left of travel direction)
+export function nearest(R, x, z, out) {
+  const C = 32, cx = Math.floor(x / C), cz = Math.floor(z / C);
+  let best = -1, bd = Infinity;
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+    const arr = R._hash.get((cx + a) * 100003 + cz + b); if (!arr) continue;
+    for (let k = 0; k < arr.length; k++) {
+      const j = arr[k], dx = R.X[j] - x, dz = R.Z[j] - z, dd = dx * dx + dz * dz;
+      if (dd < bd) { bd = dd; best = j; }
+    }
+  }
+  if (best < 0) {
+    const key = Math.floor(x / 64) * 100003 + Math.floor(z / 64);
+    let c = R._cc.get(key);
+    if (c === undefined) {
+      const qx = (Math.floor(x / 64) + 0.5) * 64, qz = (Math.floor(z / 64) + 0.5) * 64;
+      let cd = Infinity;
+      for (const j of R._coarse) { const dd = (R.X[j] - qx) ** 2 + (R.Z[j] - qz) ** 2; if (dd < cd) { cd = dd; c = j; } }
+      R._cc.set(key, c);
+    }
+    best = c;
+    for (let j = Math.max(0, c - 24); j <= Math.min(R.N - 1, c + 24); j += 2) {
+      const dd = (R.X[j] - x) ** 2 + (R.Z[j] - z) ** 2; if (dd < bd) { bd = dd; best = j; }
+    }
+  }
+  for (let j = Math.max(0, best - 2); j <= Math.min(R.N - 1, best + 2); j++) {
+    const dd = (R.X[j] - x) ** 2 + (R.Z[j] - z) ** 2; if (dd < bd) { bd = dd; best = j; }
+  }
+  const h = R.H[best];
+  out.i = best;
+  out.d = (x - R.X[best]) * -Math.sin(h) + (z - R.Z[best]) * Math.cos(h);
+  out.dist = Math.sqrt(bd);
+  return out;
+}
+
+// ---------- terrain ----------
+const NR = { i: 0, d: 0, dist: 0 };
+// returns height; fills info {ad, rel, forest, water} for colouring/scenery
+export function terrainAt(R, x, z, info) {
+  const B = R.biome, n = R.noise, n2 = R.noise2;
+  nearest(R, x, z, NR);
+  const i = NR.i, d = NR.d, ad = Math.abs(d), er = R.E[i];
+  const away = smooth(10, 70, ad);
+  let side;
+  if (B.canyon) {
+    const wall = smooth(20, 34, ad + n(x / 40, z / 40) * 6);
+    side = wall * (B.canyon + n.fbm(x / 300, z / 300) * 25) + n2.fbm(x / 80, z / 80) * 6 * away;
+  } else {
+    const hillN = B.ridgedHills ? (n.ridged(x / 260, z / 260, 4) - 0.55) * 1.8 : n.fbm(x / 240, z / 240, 4);
+    side = hillN * B.hills * away + n2.fbm(x / 55, z / 55, 3) * 4 * away;
+    const sl = d > 0 ? B.slopeL : B.slopeR;
+    side += Math.min(ad, 600) * sl * (0.6 + 0.4 * n.fbm(x / 500, z / 500, 2));
+    if (B.dunes) side += (n2.ridged(x / 140, z / 190, 3) - 0.6) * B.dunes * away;
+    if (B.mtn) side += Math.max(0, n.ridged(x / 1100, z / 1100, 5) - 0.45) * 2 * B.mtn * smooth(150, 900, ad);
+    if (B.mesas) {
+      const m = n.fbm(x / 700 + 3, z / 700 - 2, 3);
+      side += smooth(0.28, 0.34, m) * B.mesas * smooth(200, 400, ad);
+    }
+    if (B.volcano) {
+      const vx = R.X[R.N >> 1] + 1800, vz = R.Z[R.N >> 1] + 1400;
+      const vd = Math.hypot(x - vx, z - vz);
+      side += Math.max(0, B.volcano * (1 - vd / 2200)) - Math.max(0, 260 * (1 - vd / 300));
+    }
+  }
+  let h = er + side;
+  // water side drops to below the water level
+  const W = R.water;
+  if (W && Math.sign(d) === W.side) {
+    const drop = Math.min(ad, 70) * W.drop + Math.max(0, ad - 70) * W.drop * 0.5 * (0.8 + 0.4 * n.fbm(x / 400, z / 400, 2));
+    h = Math.min(h, er - drop + n2.fbm(x / 70, z / 70) * 3);
+    h = Math.max(h, W.level - 25);
+  }
+  // road shelf
+  const inTunnel = R.T[i];
+  if (!inTunnel) {
+    const t = smooth(11, 26, ad);
+    h = (er - 0.1) * (1 - t) + h * t;
+  } else {
+    if (ad < 17.5) h = er - 6;              // wide cut so terrain never pokes into the tube
+    else h = Math.max(h, er + 28 + n.fbm(x / 60, z / 60) * 8 - Math.max(0, ad - 60) * 0.4);
+  }
+  if (info) {
+    info.ad = ad; info.d = d; info.i = i; info.rel = h - er; info.tunnel = inTunnel;
+    info.forest = n.fbm(x / 380 + 7, z / 380 - 3, 3) + 0.15 * n2(x / 60, z / 60) - (B.forest || 0) * -1;
+  }
+  return h;
+}
+
+// vertex colour for terrain
+export function groundColor(R, x, z, h, slope, info) {
+  const B = R.biome, n = R.noise2;
+  const v = n(x / 35, z / 35) * 0.5 + 0.5, v2 = n(x / 9, z / 9);
+  let c = mix(B._grass, B._grass2, v);
+  if (B.fields) {
+    const fx = Math.floor((x * 0.8 + z * 0.6) / 110), fz = Math.floor((z * 0.8 - x * 0.6) / 70);
+    const k = mulberry32(fx * 9176 + fz * 131)();
+    const pal = [[0.49, 0.66, 0.31], [0.78, 0.70, 0.33], [0.62, 0.52, 0.32], [0.42, 0.60, 0.28], [0.86, 0.78, 0.40]];
+    if (info.ad > 14) c = mix(c, pal[(k * pal.length) | 0], 0.8);
+  }
+  // forest floor tint (matches tree placement)
+  if (B.forestTint && info.forest > 0) c = mix(c, [c[0] * 0.55, c[1] * 0.7, c[2] * 0.55], Math.min(1, info.forest * 3) * B.forestTint);
+  if (B.canyon) {
+    const band = Math.sin(h * 0.22 + n(x / 200, z / 200) * 2) * 0.5 + 0.5;
+    c = mix(B._rock, [0.84, 0.55, 0.35], band * 0.6);
+    if (slope < 0.25 && info.rel < 5) c = mix(c, B._grass, 0.6);
+  }
+  if (B.lava && v2 > 0.55 && slope < 0.4) c = mix(c, [0.55, 0.16, 0.06], (v2 - 0.55) * 2);
+  // rock on steep slopes and high up
+  const rockT = smooth(0.75, 1.3, slope) + (B.treeline ? smooth(B.treeline + 100, B.treeline + 300, h) : 0);
+  if (rockT > 0) c = mix(c, B._rock, Math.min(1, rockT));
+  // snow
+  if (h > R.snowLine) c = mix(c, [0.95, 0.96, 0.98], smooth(R.snowLine, R.snowLine + 80, h) * (1 - smooth(1.1, 1.6, slope)));
+  if (B.snowAll) c = mix(c, B._rock, smooth(1.0, 1.6, slope) * 0.8);
+  // beach
+  if (R.water && B._sand) c = mix(c, B._sand, 1 - smooth(R.water.level + 1, R.water.level + 5, h));
+  // road shoulder
+  if (!info.tunnel && info.ad < 5.5) c = mix(c, R.gravel ? [0.55, 0.45, 0.32] : [0.5, 0.48, 0.42], 0.35);
+  const j = 1 + v2 * 0.06;
+  return [c[0] * j, c[1] * j, c[2] * j];
+}
+
+// interpolated state along the route
+export function pointAt(R, s, out) {
+  const f = Math.max(0, Math.min(R.N - 1.001, s / R.ds)), i = Math.floor(f), t = f - i;
+  out.x = R.X[i] + (R.X[i + 1] - R.X[i]) * t;
+  out.z = R.Z[i] + (R.Z[i + 1] - R.Z[i]) * t;
+  out.e = R.E[i] + (R.E[i + 1] - R.E[i]) * t;
+  let dh = R.H[i + 1] - R.H[i];
+  out.h = R.H[i] + dh * t;
+  out.g = R.G[i] + (R.G[i + 1] - R.G[i]) * t;
+  out.tunnel = R.T[i];
+  out.i = i;
+  return out;
+}
+
+// random route definition
+export function randomDef(opts = {}) {
+  const r = Math.random;
+  const ids = Object.keys(BIOMES);
+  const biome = opts.biome && opts.biome !== 'any' ? opts.biome : ids[(r() * ids.length) | 0];
+  const profile = opts.profile && opts.profile !== 'any' ? opts.profile : ['flat', 'rolling', 'hilly', 'climb', 'pass', 'mountain'][(r() * 6) | 0];
+  const seed = opts.seed || ((r() * 1e6) | 0);
+  const adj = ['Silent', 'Golden', 'Windy', 'Hidden', 'Lonely', 'Bright', 'Misty', 'Wild', 'Old', 'Upper'];
+  const noun = { spruce: 'Pines', leaf: 'Woods', autumn: 'Maples', desert: 'Dunes', canyon: 'Canyon', alpine: 'Pass', coast: 'Cliffs', gravel: 'Tracks',
+    farmland: 'Fields', winter: 'Frost', volcanic: 'Crater', tropical: 'Lagoon', savanna: 'Plains', mediterranean: 'Coast', lakeside: 'Lake' }[biome];
+  const rs = mulberry32(seed);
+  return {
+    name: opts.name || `${adj[(rs() * adj.length) | 0]} ${noun} #${seed % 1000}`,
+    biome, seed, km: opts.km || 15 + ((r() * 25) | 0), profile,
+    switchbacks: opts.switchbacks ?? (profile === 'climb' || profile === 'pass'),
+    tunnels: opts.tunnels ?? (['alpine', 'coast', 'canyon', 'mediterranean', 'lakeside'].includes(biome) ? 1 + ((r() * 2) | 0) : 0),
+    gravel: opts.gravel || false,
+  };
+}

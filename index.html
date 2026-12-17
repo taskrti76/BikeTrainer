@@ -181,6 +181,84 @@
   .done { padding:9px; }
   .empty { color:var(--mu); text-align:center; padding:40px 10px; border:1px dashed var(--line); border-radius:var(--r); }
 
+
+  /* ----- World ----- */
+  .wgrid { display:grid; gap:14px; }
+  .whead { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .wfilter { display:flex; gap:6px; flex-wrap:wrap; }
+  .wfilter button { background:var(--card); border:1px solid var(--line2); color:var(--mu); border-radius:99px; padding:5px 11px; font-size:12px; }
+  .wfilter button.on { background:var(--card2); color:var(--tx); border-color:#3A4252; }
+  .rcards { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px; margin-top:8px; }
+  .rcard { text-align:left; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:10px 12px; display:flex; flex-direction:column; gap:6px; }
+  .rcard:hover { border-color:#3A4252; } .rcard.sel { border-color:#FF8A3D; box-shadow:0 0 0 1px #FF8A3D inset; }
+  .rcard .rn { font-weight:700; font-size:14px; } .rcard .ri { font-size:12px; color:var(--mu); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .rcard canvas { width:100%; height:42px; display:block; }
+  .bchip { display:inline-flex; align-items:center; gap:5px; } .bchip i { width:9px; height:9px; border-radius:3px; display:inline-block; }
+  .wselname { font-size:20px; font-weight:700; }
+  .wprev { display:grid; grid-template-columns:120px 1fr; gap:8px; margin-top:8px; }
+  .wprev canvas { width:100%; height:110px; background:var(--bg); border-radius:10px; display:block; }
+  .wform { display:grid; grid-template-columns:1fr 1fr; gap:8px 12px; }
+  .wform label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--mu); }
+  .wform label.chk { flex-direction:row; align-items:center; gap:8px; color:var(--tx); }
+  .wform select, .set select { background:var(--card2); color:var(--tx); border:1px solid var(--line2); border-radius:9px; padding:8px; font:inherit; }
+  .wform input[type=range], .set input[type=range] { width:100%; accent-color:#FF8A3D; padding:0; }
+  .wform input[type=checkbox] { width:20px; height:20px; accent-color:#FF8A3D; }
+  .seedrow { display:flex; gap:6px; } .seedrow .b { padding:6px 10px; flex:none; }
+  .set span { display:flex; align-items:center; gap:8px; min-width:180px; }
+  .grow { display:grid; grid-template-columns:auto 70px 1fr 92px; align-items:center; gap:10px; margin:8px 0; font-size:13px; }
+  .grow i { width:12px; height:12px; border-radius:50%; display:inline-block; }
+  .grow input { accent-color:var(--gc); padding:0; }
+  .grow b { text-align:right; font-variant-numeric:tabular-nums; }
+  .gpre { flex-wrap:wrap; } .gpre .b { padding:8px; font-size:13px; flex:1 1 40%; }
+  #gCount { margin:4px 0 6px; }
+  .wgo { width:100%; padding:16px; font-size:17px; background:#FF8A3D !important; border-color:#FF8A3D !important; color:#1A0C02 !important; }
+  body.wfull header, body.wfull nav { display:none !important; }
+  body.wfull { padding:0; overflow:hidden; }
+  body.wfull main.wrap { padding:0; max-width:none; }
+  body.wfull #world.act { padding:0; }
+  #wRide { position:fixed; inset:0; z-index:20; background:#000; }
+  #wCanvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  .hud { position:absolute; inset:0; pointer-events:none; color:#EEF1F6; }
+  .hud button, .hud .stepper { pointer-events:auto; }
+  .hbox { background:rgba(10,12,16,.78); border:1px solid rgba(60,68,84,.8); border-radius:14px; backdrop-filter:blur(4px); }
+  .htl { position:absolute; left:12px; top:12px; padding:8px 12px; display:grid; grid-template-columns:auto auto; gap:2px 14px; font-size:12px; }
+  .htl div { display:contents; } .htl span { color:#A9B1C2; } .htl b { text-align:right; }
+  .htc { position:absolute; left:50%; top:12px; transform:translateX(-50%); display:flex; overflow:hidden; }
+  .htc > div { padding:6px 14px; text-align:center; display:flex; flex-direction:column; justify-content:center; }
+  .htc span { font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:#A9B1C2; font-weight:600; }
+  .htc .hs b { font-size:24px; font-weight:700; }
+  .htc .hp { background:rgba(255,138,61,.15); border-left:1px solid rgba(60,68,84,.8); border-right:1px solid rgba(60,68,84,.8); min-width:120px; }
+  .htc .hp b { font-size:42px; font-weight:800; line-height:1; color:#FF8A3D; } .htc .hp em { font-style:normal; font-size:12px; color:#FFB98A; }
+  .htr { position:absolute; right:12px; top:12px; display:flex; flex-direction:column; gap:8px; width:230px; }
+  .hriders { padding:8px 10px; font-size:12px; } .ht { font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:#A9B1C2; font-weight:600; }
+  .hr { display:grid; grid-template-columns:10px 1fr auto auto; gap:8px; align-items:center; padding:3px 4px; border-radius:7px; }
+  .hr.me { background:rgba(255,138,61,.18); font-weight:700; } .hr i { width:9px; height:9px; border-radius:50%; } .hr em { font-style:normal; color:#A9B1C2; font-variant-numeric:tabular-nums; }
+  .hr .dr { color:#34D399; font-size:10px; }
+  .hmap { height:150px; overflow:hidden; } .hmap canvas { width:100%; height:100%; display:block; }
+  .hdraft { position:absolute; left:50%; top:96px; transform:translateX(-50%); background:rgba(52,211,153,.9); color:#052016; font-weight:700; font-size:13px; padding:5px 12px; border-radius:99px; display:none; }
+  .hmsg { position:absolute; left:50%; top:42%; transform:translate(-50%,-50%); background:rgba(10,12,16,.8); border-radius:14px; padding:12px 20px; font-size:16px; text-align:center; display:none; max-width:80%; }
+  .hbot { position:absolute; left:12px; right:12px; bottom:12px; display:flex; align-items:stretch; gap:10px; }
+  .hgrade { padding:8px 14px; display:flex; flex-direction:column; justify-content:center; min-width:96px; }
+  .hgrade span { font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:#A9B1C2; font-weight:600; } .hgrade b { font-size:34px; font-weight:800; line-height:1.05; }
+  .hprof { flex:1; position:relative; min-width:0; height:84px; overflow:hidden; } .hprof canvas { position:absolute; inset:0; width:100%; height:100%; }
+  .hprofl { position:absolute; left:10px; top:6px; font-size:12px; color:#C3C9D4; z-index:1; text-shadow:0 1px 2px #000; }
+  .hctl { display:flex; gap:8px; align-items:stretch; }
+  .hctl .btn { height:auto; min-height:52px; } .hctl .btn.go { flex:0 0 120px; background:#FF8A3D; color:#1A0C02; }
+  .hctl #hView, .hctl #hExit { flex:0 0 auto; }
+  .wgear { flex:0 0 auto; height:auto; min-height:52px; background:rgba(10,12,16,.8); border-color:#2E3D1E; } .wgear .v { color:#B8F03C; } .wgear button { width:48px; }
+  .hload { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:#0A0C10; font-size:18px; font-weight:600; }
+  .hfin { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:rgba(10,12,16,.92); border:1px solid #3A4252; border-radius:18px; padding:20px 26px; min-width:300px; pointer-events:auto; }
+  .hfin h3 { margin:0 0 10px; font-size:22px; } .hfin .row { margin-top:14px; }
+  @media (max-width: 760px) {
+    .htl { font-size:11px; padding:6px 9px; } .htl div:nth-child(3), .htl div:nth-child(5) { display:none; }
+    .htc { left:12px; right:12px; top:10px; transform:none; } .htc > div { flex:1; padding:5px 9px; } .htc .hp { flex:1.4; } .htc .hp b { font-size:32px; } .htc .hs b { font-size:20px; }
+    .htl { top:86px; } .htr { width:140px; top:86px; } .hmap { height:96px !important; } .hriders { display:none; } .hmap { height:110px; }
+    .hbot { flex-wrap:wrap; } .hprof { flex:1 1 100%; order:-1; height:64px; } .hgrade { min-width:80px; } .hgrade b { font-size:26px; }
+    .hctl { flex:1; } .hctl .btn.go { flex:1; } .hdraft { top:192px; }
+    .wform { grid-template-columns:1fr; } .wprev { grid-template-columns:90px 1fr; }
+  }
+  @media (min-width: 1100px) { .wgrid { grid-template-columns:minmax(0,1fr) 420px; align-items:start; } .wright { position:sticky; top:70px; display:flex; flex-direction:column; gap:12px; } }
+  @media (max-width: 1099px) { .wright { display:flex; flex-direction:column; gap:12px; } }
   #editorEmpty { display:none; }
   @media (min-width: 560px) { .brand span { display:inline; } }
   @media (min-width: 700px) { .chip .lab { display:inline; } }
@@ -230,6 +308,7 @@
     <div class="brand"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7"></rect><path d="M6 18 L10 12 L14 15 L20 7" stroke="#0A0C10" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg><span>ERG Trainer</span></div>
     <nav>
       <button data-tab="ride" class="act">Ride</button>
+      <button data-tab="world">World</button>
       <button data-tab="workouts">Workouts</button>
       <button data-tab="settings">Settings</button>
     </nav>
@@ -326,6 +405,91 @@
       <button id="btnGrDn" aria-label="Gradient down 1%">−</button><div class="mid"><div class="l">Gradient</div><div class="v num" id="vGrade">0%</div></div><button id="btnGrUp" aria-label="Gradient up 1%">+</button>
     </div>
     <div class="hints"><span id="vMode"></span><span class="k" id="vKeys"></span></div>
+  </div>
+</section>
+
+<section id="world">
+  <div id="wSetup">
+    <div class="wgrid">
+      <div class="wleft">
+        <div class="whead"><h2>Routes</h2><div class="wfilter" id="wFilter"></div></div>
+        <div id="wRoutes" class="rcards"><div class="empty">Loading routes…</div></div>
+      </div>
+      <div class="wright">
+        <div class="scard" id="wSel">
+          <h2>Selected route</h2>
+          <div class="wselname" id="wSelName">—</div>
+          <div class="help" id="wSelInfo"></div>
+          <div class="wprev"><canvas id="wMap"></canvas><canvas id="wProf"></canvas></div>
+        </div>
+        <div class="scard">
+          <h2>Random route</h2>
+          <div class="wform">
+            <label>Terrain <select id="rBiome"></select></label>
+            <label>Profile <select id="rProfile"><option value="any">Any</option><option value="flat">Flat</option><option value="rolling">Rolling</option><option value="hilly">Hilly</option><option value="climb">Long climb</option><option value="pass">Mountain pass</option><option value="mountain">Mountains</option></select></label>
+            <label>Length <span><input type="range" id="rKm" min="5" max="60" step="1" value="20"> <b id="rKmV">20 km</b></span></label>
+            <label>Seed <span class="seedrow"><input type="number" id="rSeed" placeholder="random"><button class="b" id="rDice" aria-label="New random seed">🎲</button></span></label>
+            <label class="chk"><input type="checkbox" id="rTun"> Tunnels</label>
+            <label class="chk"><input type="checkbox" id="rSw"> Switchbacks</label>
+            <label class="chk"><input type="checkbox" id="rGravel"> Gravel road</label>
+          </div>
+          <div class="row"><button class="b" id="rGen">Generate random route</button></div>
+        </div>
+        <div class="scard">
+          <h2>Ghost riders</h2>
+          <div class="segc" id="gCount"></div>
+          <div id="gRows"></div>
+          <div class="row gpre"><button class="b" data-gp="easy">Easy 65%</button><button class="b" data-gp="tempo">Tempo 80%</button><button class="b" data-gp="thr">Hard 95%</button><button class="b" data-gp="ladder">Ladder</button></div>
+          <label class="set">Adapt to me <span><input type="range" id="gAdapt" min="0" max="100" step="10"> <b id="gAdaptV"></b></span></label>
+          <div class="help">Ghosts ride their set % of your FTP. With adapting on they ease off when you drop back and push when you pass, so the group stays together. Riding close behind anyone cuts your air drag (up to about −33%).</div>
+        </div>
+        <div class="scard">
+          <h2>Ride</h2>
+          <label class="set">Gradient difficulty <span><input type="range" id="wDiff" min="25" max="100" step="5"> <b id="wDiffV"></b></span></label>
+          <label class="set">Graphics <select id="wQual"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+          <label class="set">Preview without trainer <input type="checkbox" id="wDemo"></label>
+          <label class="set">Preview power (W) <input type="number" id="wDemoW" inputmode="numeric" min="50" max="600"></label>
+          <div class="help">Resistance follows the gradient, your gear and drafting, as in Gears mode. Click / ← → shift.</div>
+        </div>
+        <button class="b p wgo" id="wGo">Ride this route</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="wRide" hidden>
+    <canvas id="wCanvas"></canvas>
+    <div class="hud">
+      <div class="hbox htl">
+        <div><span>Distance</span><b class="num" id="hDist">0.00 km</b></div>
+        <div><span>Time</span><b class="num" id="hTime">0:00</b></div>
+        <div><span>Climbed</span><b class="num" id="hClimb">0 m</b></div>
+        <div><span>Speed</span><b class="num" id="hSpd">0.0 km/h</b></div>
+        <div><span>To finish</span><b class="num" id="hLeft">--</b></div>
+      </div>
+      <div class="hbox htc">
+        <div class="hs"><span>Cadence</span><b class="num" id="hCad">--</b></div>
+        <div class="hp"><span>Power</span><b class="num" id="hPow">--</b><em id="hWkg"></em></div>
+        <div class="hs"><span>Heart rate</span><b class="num" id="hHR">--</b></div>
+      </div>
+      <div class="htr">
+        <div class="hbox hriders"><span class="ht">Riders</span><div id="hRiders"></div></div>
+        <div class="hbox hmap"><canvas id="hMap"></canvas></div>
+      </div>
+      <div class="hdraft" id="hDraft"></div>
+      <div class="hmsg" id="hMsg"></div>
+      <div class="hbot">
+        <div class="hbox hgrade"><span>Gradient</span><b class="num" id="hGrade">0.0%</b></div>
+        <div class="hbox hprof"><div class="hprofl" id="hRoute"></div><canvas id="hProf"></canvas></div>
+        <div class="hctl">
+          <div class="stepper wgear"><button id="hGearDn" aria-label="Shift down">−</button><div class="mid"><div class="l">Gear</div><div class="v num" id="hGear">--</div></div><button id="hGearUp" aria-label="Shift up">+</button></div>
+          <button class="btn go" id="hStart">Start</button>
+          <button class="btn" id="hView" aria-label="Change camera view">View</button>
+          <button class="btn stp" id="hExit">Exit</button>
+        </div>
+      </div>
+      <div class="hload" id="hLoad">Building world…</div>
+      <div class="hfin" id="hFin" hidden></div>
+    </div>
   </div>
 </section>
 

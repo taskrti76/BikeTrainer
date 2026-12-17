@@ -4,7 +4,7 @@ Phone web app (PWA) that controls a Wahoo Kickr Core (any FTMS trainer) in ERG m
 
 ## Deploy (GitHub Pages, ~3 min)
 
-1. New GitHub repo, e.g. `erg-trainer`. Upload all files from this folder to the root.
+1. New GitHub repo, e.g. `erg-trainer`. Upload all files from this folder to the root, **including the `vendor/` folder** (3D engine).
 2. Repo → Settings → Pages → Source: *Deploy from a branch*, branch `main`, folder `/ (root)` → Save.
 3. After ~1 min open `https://<username>.github.io/erg-trainer/` in **Chrome** on the phone.
 4. Chrome menu ⋮ → *Add to Home screen* / *Install app*. It now runs as a standalone app.
@@ -63,7 +63,18 @@ Fenix: Indoor Bike → Sensors → Add New → pick **ID + lightning bolt** (ANT
 - Recommended: record on the watch. Fenix → Indoor Bike → pair Kickr as power sensor (ANT+). Watch logs HR + power + cadence, syncs to Garmin Connect, counts for training load.
 - Fallback: Settings → Export TCX → Garmin Connect web → Import Data. Don't do both (duplicate ride).
 
+## World (3D routes)
+
+- **World** tab: 24 routes on 15 terrains (spruce/leaf/autumn forest, desert, red canyon, alpine pass with switchbacks, tunnels, sea cliffs, gravel, farmland, winter, volcanic, tropical lagoon, savanna, Mediterranean, lakeside). Filter by terrain.
+- **Random route**: pick terrain, profile (flat/rolling/hilly/climb), length, seed (same seed = same route), tunnels, switchbacks, gravel.
+- **Ghosts 0–5**: each rides a set % of your FTP. *Adapt to me* = how much they ease off when you drop back and push when you pass, so the group stays together.
+- **Drafting**: riding close behind someone cuts your air drag (up to about −33% right on a wheel, fading to 0 at ~12 m). Ghosts draft too.
+- Resistance comes from gradient × *Gradient feel* % + your virtual gear + drafting. Click/←→ shift, Space start/pause, V camera, Esc exit.
+- *Preview without trainer*: ride the world at set watts, to look around.
+- Quality: Medium is default on phone; use Low if it stutters.
+
 ## Files
 
 - `index.html` UI · `app.js` Bluetooth + ride engine · `workout.js` script parser + .zwo import
+- `routes.js` route + terrain generator · `world.js` 3D renderer, rider, ghosts, drafting · `vendor/three.module.min.js` three.js r170 (MIT)
 - `sw.js` offline cache · `manifest.webmanifest` + icons: installable app
