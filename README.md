@@ -69,9 +69,10 @@ Fenix: Indoor Bike → Sensors → Add New → pick **ID + lightning bolt** (ANT
 - **Import GPX**: ride a real route's distance and elevation (Garmin Connect / Strava / Komoot course export). Scenery uses the terrain picked in Random route (Any = picked by altitude).
 - Routes have villages (houses, church, street lamps, side road), river bridges, gorge viaducts, lakes, wind farms, lighthouses, boats, cows/sheep, km posts, signs (5 km, km to go, 1 km flag, summit banners) and spectators on climbs and at the finish.
 - **Time of day**: Auto (clock), Morning, Midday, Sunset, Night (lit windows, street lamps, bike headlight, stars). **Weather**: Auto, Clear, Cloudy, Fog, Rain, Snow.
-- **Ghosts 0-5** at a set % of FTP, adapting to you. **Drafting** cuts air drag up to about −33% right on a wheel.
+- **Ghosts 0-5** at a set % of FTP. *Adapt to me*: 0% fixed tempo, 50% they wait ~15–25 m ahead / push to catch you, 100% they stay in draft range (and stop if you stop). **Drafting** cuts air drag up to about −33% right on a wheel.
 - **Map**: shaded terrain, forests, water, contour lines, route coloured by gradient, km markers, villages. Tap the ride map to zoom (700 m / 1.8 km / whole route).
 - **Graphics**: High = shadows + longest view; Medium is the phone default. *Keep it smooth* lowers resolution, then shadows, grass, distant trees, view distance to stay above ~30 fps, and raises them again when there is headroom. Rendering is capped at 60 fps. *Show FPS* shows the live frame rate.
+- **Gears in World**: resistance = road force at your current speed (gradient averaged over a bike length, drafting, air drag) × your pedalling speed in the gear. Momentum carries you over short rises; pedalling slower than you roll (fast descents) is light; hints suggest shifting when the gear is far too heavy or light.
 - Keys: Space start/pause, ←/→ shift, V camera, Esc exit.
 
 

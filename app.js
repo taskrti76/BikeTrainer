@@ -76,6 +76,22 @@ function gearPower(cad) {
   G.speed = v;
   return Math.max(0, Math.min(1500, Math.round(roadPower(v, G.grade))));
 }
+// World gears: resistance = road force at your current (simulated) speed × your pedalling speed in this gear.
+// Force changes smoothly with gradient, drafting and speed; spinning faster than you are moving adds
+// a little "accelerating" load, spinning slower than you roll (fast descents) makes it lighter.
+const WG = { cad: null, p: 0, hintAt: 0 };
+function worldGearPower(cadRaw, st, dt) {
+  if (cadRaw == null || cadRaw < 15) { WG.cad = null; WG.p = 0; return 0; }
+  WG.cad = WG.cad == null ? cadRaw : WG.cad + (cadRaw - WG.cad) * Math.min(1, dt / 0.8);
+  const vp = WG.cad / 60 * GEARS[G.gear] * WHEEL, vs = st.v;
+  const m = (weight || 75) + 9, th = Math.atan(st.gradeSm / 100);
+  let F = m * 9.81 * (st.crr * Math.cos(th) + Math.sin(th)) + 0.5 * 1.2 * 0.32 * (1 - st.draftSm) * vs * vs;
+  F += m * Math.max(-0.4, Math.min(0.1, (vp - vs) / 8));
+  F = Math.max(F, 6);
+  const raw = Math.min(1500, F * vp / 0.975);
+  WG.p += (raw - WG.p) * Math.min(1, dt / 0.8);
+  return Math.round(WG.p);
+}
 // virtual speed for ERG mode: flat-road speed that needs this power
 function speedFromPower(p) {
   if (!p || p <= 0) return 0;
@@ -473,7 +489,15 @@ function tick() {
     const st = WORLD.state();
     G.grade = Math.round(st.gradeEff * 10) / 10; G.cda = 1 - st.draft;
     if (worldErg) { tgt = R.running && !R.paused ? softTarget(raw, dt) : raw; if (!R.running || R.paused) R.softMsg = ''; }
-    else { tgt = G.p = gearPower(fresh(live.cad, live.dataAt)); R.softMsg = ''; }
+    else {
+      const cad = fresh(live.cad, live.dataAt);
+      tgt = G.p = worldGearPower(cad, st, dt); R.softMsg = '';
+      // gentle shifting hints
+      if (R.running && now - WG.hintAt > 20000 && cad != null) {
+        if (tgt > Math.max(ftp * 1.4, ftp + 150) && cad < 72 && G.gear > 0) { WG.hintAt = now; showHudMsg('Heavy gear — shift down (−)', 2500); }
+        else if (cad > 108 && G.gear < GEARS.length - 1) { WG.hintAt = now; showHudMsg('Spinning fast — shift up (+)', 2500); }
+      }
+    }
     G.speed = st.v; G.dist = Math.max(0, st.s - 6);
     worldHud(st, raw);
   } else if (MODE === 'gears') {

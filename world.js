@@ -239,7 +239,7 @@ function makeRider(jersey, ghost) {
   const L1 = 0.45, L2 = 0.45, A1 = 0.3, A2 = 0.3;
   const leg = (x, ang, thigh, shin, foot, crank) => {
     const hip = V(x, 0.93, -0.13);
-    const pedal = V(x * 1.1, BB.y + Math.sin(ang) * 0.17, BB.z + Math.cos(ang) * 0.17);
+    const pedal = V(x * 1.1, BB.y - Math.sin(ang) * 0.17, BB.z + Math.cos(ang) * 0.17);
     const dz = pedal.z - hip.z, dy = pedal.y - hip.y;
     let dl = Math.hypot(dz, dy); const ul = Math.min(dl, L1 + L2 - 0.001);
     const a1 = Math.acos(Math.min(1, (L1 * L1 + ul * ul - L2 * L2) / (2 * L1 * ul)));
@@ -1145,13 +1145,31 @@ export class World {
     me.P = running ? (inp.power || 0) : 0;
     me.cad = running ? (inp.cadence != null ? inp.cadence : me.P > 0 ? 88 : 0) : 0;
     if (running) this.physics(me, me.P, dt, 1 - me.draft); else me.v = 0;
+    // smoothed values: your speed, the gradient under you (bike-length average) and drafting
+    const sm = this.sm || (this.sm = { v: 0, g: 0, d: 0 });
+    const kS = (tau) => Math.min(1, dt / tau);
+    sm.v += (me.v - sm.v) * kS(2);
+    let ga = 0; for (let k = -5; k <= 10; k++) ga += pointAt(R, Math.max(0, Math.min(R.length, me.s + k * 2)), this.tmp2).g; ga /= 16;
+    sm.g += (ga - sm.g) * kS(1.2);
+    sm.d += (me.draft - sm.d) * kS(1.5);
+    const mass = (cfg.weight || 75) + 9, crr = R.gravel ? 0.0075 : 0.004;
+    const pace = (v, grade, cda) => { const th = Math.atan(grade / 100); return Math.max(0, ((crr * Math.cos(th) + Math.sin(th)) * mass * 9.81 * v + 0.5 * 1.2 * 0.32 * cda * v ** 3) / 0.976); };
     for (const g of this.ghosts) {
       const gap = g.s - me.s, A = cfg.adapt ?? 0.5;
-      let f = 1 + 0.035 * Math.sin(this.t * 0.21 + g.ph) + 0.02 * Math.sin(this.t * 0.77 + g.ph * 2);
-      if (gap > 25) f *= 1 - A * Math.min(0.22, (gap - 25) / 250);
-      if (gap < -12) f *= 1 + A * Math.min(0.15, (-gap - 12) / 250);
-      const base = cfg.getTarget ? cfg.getTarget() : null;
-      g.P = running ? (base != null ? base : ftp) * g.pct / 100 * f : 0;
+      const f = 1 + 0.035 * Math.sin(this.t * 0.21 + g.ph) + 0.02 * Math.sin(this.t * 0.77 + g.ph * 2);
+      const tgt = cfg.getTarget ? cfg.getTarget() : null;
+      const base = (tgt != null ? tgt : ftp) * g.pct / 100 * f;
+      let want = base;
+      if (A > 0) {
+        // ahead of you: ease off towards (a bit below) the power that holds your speed, so they wait;
+        // behind you: push harder, up to +100% at full adapt
+        const lo = 20 - 16 * A, hi = 60 - 45 * A, w = Math.min(1, A * 2);
+        const pv = pace(sm.v, pointAt(R, g.s, this.tmp2).g * cfg.difficulty / 100, 1 - g.draft);
+        if (gap > lo * 0.4) want = base + (Math.min(base, pv * 0.85) - base) * w * smooth(lo * 0.4, hi, gap);
+        else if (gap < -lo * 0.4) want = base + (Math.min(base * (1 + A), Math.max(base, pv * 1.15)) - base) * w * smooth(lo * 0.4, hi, -gap);
+      }
+      g.Ps = g.Ps == null ? want : g.Ps + (want - g.Ps) * kS(2.5);
+      g.P = running ? Math.max(0, g.Ps) : 0;
       g.cad = running ? 80 + Math.min(20, (g.P / ftp) * 14) : 0;
       if (running) this.physics(g, g.P, dt, 1 - g.draft); else g.v = 0;
       let target = g.baseLane;
@@ -1366,6 +1384,7 @@ export class World {
     const p = pointAt(this.R, this.me.s, {});
     return {
       s: this.me.s, v: this.me.v, grade: p.g, gradeEff: p.g * this.cfg.difficulty / 100, draft: this.me.draft, tunnel: p.tunnel, elev: p.e, h: p.h,
+      gradeSm: (this.sm ? this.sm.g : p.g) * this.cfg.difficulty / 100, draftSm: this.sm ? this.sm.d : 0, crr: this.R.gravel ? 0.0075 : 0.004,
       fps: this.perf.fps, level: this.perf.level,
       riders: this.riders.map(r => ({ name: r.name, color: r.color, s: r.s, P: r.P, me: r === this.me, draft: r.draft, pct: r.pct })),
     };
