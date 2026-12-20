@@ -275,9 +275,81 @@ function pbFields(b, i) {
   return f;
 }
 
+// ---------- Zwift Ride handlebar controllers (protocol as decoded by the open-source BikeControl app) ----------
+// Only the LEFT controller is connected (Zwift manufacturer data 0x08); it reports both hoods.
+// Message 0x23: protobuf { 1: ButtonMap (bit cleared = pressed), 3: repeated { 1: location, 2: analog value (sint32) } }
+const RB = { LEFT: 0x1, UP: 0x2, RIGHT: 0x4, DOWN: 0x8, A: 0x10, B: 0x20, Y: 0x40, Z: 0x80,
+  SUP_L: 0x100, SDN_L: 0x200, PWR_L: 0x400, ONOFF_L: 0x800, SUP_R: 0x1000, SDN_R: 0x2000, PWR_R: 0x4000, ONOFF_R: 0x8000 };
+const RCFG = Object.assign({ layout: 'zwift', step: 1, repeat: true, paddles: true, dpad: true }, store.get('ridecfg', {}));
+const RS = { down: 0, pad: [false, false], rep: null, repWait: null };
+function pbAll(b, i, end) {
+  const out = [];
+  while (i < end) {
+    let key = 0, sh = 0, x;
+    do { x = b[i++]; key += (x & 0x7f) * 2 ** sh; sh += 7; } while (x & 0x80 && i < end);
+    const fn = Math.floor(key / 8), wt = key % 8;
+    if (wt === 0) { let v = 0; sh = 0; do { x = b[i++]; v += (x & 0x7f) * 2 ** sh; sh += 7; } while (x & 0x80 && i < end); out.push([fn, 0, v]); }
+    else if (wt === 2) { let n = 0; sh = 0; do { x = b[i++]; n += (x & 0x7f) * 2 ** sh; sh += 7; } while (x & 0x80 && i < end); out.push([fn, 2, [i, i + n]]); i += n; }
+    else break;
+  }
+  return out;
+}
+// what each button does: +1 = harder, -1 = easier, or a named action
+function rideAction(bit) {
+  const L = RCFG.layout === 'zwift';
+  switch (bit) {
+    case RB.SUP_L: return L ? -1 : 1;
+    case RB.SDN_L: return -1;
+    case RB.SUP_R: return 1;
+    case RB.SDN_R: return L ? 1 : -1;
+    case RB.UP: return RCFG.dpad ? 1 : null;
+    case RB.DOWN: return RCFG.dpad ? -1 : null;
+    case RB.A: return 'start';
+    case RB.Y: return 'view';
+    case RB.Z: return 'skip';
+  }
+  return null;
+}
+function rideDo(act) {
+  if (typeof act === 'number') { for (let k = 0; k < RCFG.step; k++) clickPress(act > 0 ? 'plus' : 'minus', k > 0); return; }
+  if (act === 'start') start();
+  else if (act === 'view') { if (WORLD) WORLD.cycleView(); }
+  else if (act === 'skip') { if (R.running && R.wk && !R.wkDone) skip(); }
+}
+function rideHold(act) {
+  clearTimeout(RS.repWait); clearInterval(RS.rep);
+  if (typeof act !== 'number' || !RCFG.repeat) return;
+  RS.repWait = setTimeout(() => { RS.rep = setInterval(() => rideDo(act), 230); }, 450);
+}
+function onRideMsg(b) {
+  const f = pbAll(b, 1, b.length);
+  let map = 0xFFFFFFFF; const pads = [0, 0];
+  for (const [fn, wt, v] of f) {
+    if (fn === 1 && wt === 0) map = v;
+    if (fn === 3 && wt === 2) {
+      let loc = 0, val = 0;
+      for (const [g, w2, u] of pbAll(b, v[0], v[1])) { if (g === 1 && w2 === 0) loc = u; if (g === 2 && w2 === 0) val = (u % 2 ? -(u + 1) / 2 : u / 2); }
+      if (loc < 2) pads[loc] = val;
+    }
+  }
+  const down = (~map) & 0xFFFF;                // pressed buttons
+  const fresh = down & ~RS.down;
+  for (let bit = 1; bit <= 0x8000; bit <<= 1) if (fresh & bit) { const act = rideAction(bit); if (act != null) { rideDo(act); rideHold(act); } }
+  if ((RS.down & ~down) && !down) { clearTimeout(RS.repWait); clearInterval(RS.rep); }
+  RS.down = down;
+  // brake paddles: left = easier, right = harder
+  for (let k = 0; k < 2; k++) {
+    const on = Math.abs(pads[k]) >= 25;
+    if (on && !RS.pad[k] && RCFG.paddles) { const act = k ? 1 : -1; rideDo(act); rideHold(act); }
+    if (!on && RS.pad[k] && !down) { clearTimeout(RS.repWait); clearInterval(RS.rep); }
+    RS.pad[k] = on;
+  }
+}
+
 function onClickMsg(dv) {
   const b = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
   clickLog('async', b);
+  if (b[0] === 0x23) { C.kind = 'ride'; onRideMsg(b); return; }
   if (b[0] === 0x37) {                       // button status: 0 = pressed, 1 = released
     const f = pbFields(b, 1);
     for (const [k, name] of [[1, 'plus'], [2, 'minus']]) {
@@ -287,16 +359,16 @@ function onClickMsg(dv) {
     }
   } else if (b[0] === 0x19) {                // battery
     const f = pbFields(b, 1);
-    if (f[1] != null) setChip('#chipClick', 'on', 'Click ' + f[1] + '%');
+    if (f[1] != null) setChip('#chipClick', 'on', (C.kind === 'ride' ? 'Ride ' : 'Click ') + f[1] + '%');
   }
 }
 
-function clickPress(name) {
+function clickPress(name, quiet) {
   const d = name === 'plus' ? 1 : -1;
   if (MODE === 'gears' || MODE === 'world') worldShift(d);
   else if (R.wk) { R.intensity = Math.max(50, Math.min(150, R.intensity + 5 * d)); toast('Intensity ' + R.intensity + '%'); }
   else { man(10 * d); toast(R.manualW + ' W'); }
-  if (navigator.vibrate) navigator.vibrate(30);
+  if (navigator.vibrate && !quiet) navigator.vibrate(30);
 }
 
 let toastT = 0;
@@ -309,8 +381,14 @@ function toast(msg) {
 async function setupClick() {
   setChip('#chipClick', 'connecting', 'Connecting…');
   const server = await C.dev.gatt.connect();
+  C.kind = /ride/i.test(C.dev.name || '') ? 'ride' : 'click';
   let svc;
-  try { svc = await server.getPrimaryService(ZC_SVC); } catch { svc = await server.getPrimaryService(ZC_SVC2); }
+  try { svc = await server.getPrimaryService(ZC_SVC2); } catch {
+    try { svc = await server.getPrimaryService(ZC_SVC); } catch (e) {
+      if (C.kind === 'ride') throw new Error('Button service not found. A Zwift Ride V2 (firmware 1.3 or newer) hides it until it has been unlocked in Zwift or ROUVY. Pair it there once, close that app, then connect here again. Also make sure you picked the LEFT controller.');
+      throw e;
+    }
+  }
   const asyncC = await svc.getCharacteristic(ZC_ASYNC);
   const rx = await svc.getCharacteristic(ZC_RX);
   asyncC.oncharacteristicvaluechanged = e => onClickMsg(e.target.value);
@@ -323,17 +401,25 @@ async function setupClick() {
     await tx.startNotifications();
   } catch (e) { clickLog('tx-err', new TextEncoder().encode(e.message)); }
   await rx.writeValue(new TextEncoder().encode('RideOn'));    // handshake
-  C.state = { plus: 1, minus: 1 };
-  setChip('#chipClick', 'on', 'Click');
+  C.state = { plus: 1, minus: 1 }; RS.down = 0; RS.pad = [false, false];
+  setChip('#chipClick', 'on', C.kind === 'ride' ? 'Zwift Ride' : 'Click');
 }
 
-async function connectClick() {
+async function connectClick(ride) {
   if (C.dev && C.dev.gatt.connected) {
-    if (!confirm('Disconnect Click?')) return;
+    if (!confirm('Disconnect ' + (C.kind === 'ride' ? 'Zwift Ride' : 'Click') + '?')) return;
     C.manualOff = true; C.dev.gatt.disconnect(); return;
   }
   try {
-    C.dev = await navigator.bluetooth.requestDevice({
+    if (ride === true) {
+      // only the left Ride controller (manufacturer data 0x08) – it carries both hoods
+      try {
+        C.dev = await navigator.bluetooth.requestDevice({ filters: [{ manufacturerData: [{ companyIdentifier: 0x094a, dataPrefix: new Uint8Array([0x08]) }] }], optionalServices: [ZC_SVC, ZC_SVC2] });
+      } catch (e) {
+        if (e.name === 'NotFoundError') throw e;
+        C.dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Zwift Ride' }], optionalServices: [ZC_SVC, ZC_SVC2] });
+      }
+    } else C.dev = await navigator.bluetooth.requestDevice({
       filters: [{ namePrefix: 'Zwift' }, { manufacturerData: [{ companyIdentifier: 0x094a }] }],
       optionalServices: [ZC_SVC, ZC_SVC2],
     });
@@ -348,7 +434,7 @@ async function connectClick() {
       setChip('#chipClick', '');
     });
     await setupClick();
-  } catch (e) { setChip('#chipClick', ''); if (e.name !== 'NotFoundError') alert('Click: ' + e.message); }
+  } catch (e) { setChip('#chipClick', ''); if (e.name !== 'NotFoundError') alert((C.kind === 'ride' ? 'Zwift Ride: ' : 'Click: ') + e.message); }
 }
 
 // ---------- ride engine ----------
@@ -1387,7 +1473,12 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b
 
 $('#chipTrainer').onclick = connectTrainer;
 $('#chipHR').onclick = connectHR;
-$('#chipClick').onclick = connectClick;
+$('#chipClick').onclick = () => connectClick(false);
+// Zwift Ride settings
+$('#btnRide').onclick = () => connectClick(true);
+bindSeg('#rdLayout', () => RCFG.layout, v => { RCFG.layout = v; store.set('ridecfg', RCFG); });
+bindSeg('#rdStep', () => RCFG.step, v => { RCFG.step = +v; store.set('ridecfg', RCFG); });
+for (const k of ['repeat', 'paddles', 'dpad']) { const el = $('#rd_' + k); el.checked = RCFG[k]; el.onchange = () => { RCFG[k] = el.checked; store.set('ridecfg', RCFG); }; }
 $('#btnStart').onclick = start;
 $('#btnStop').onclick = () => finish(true);
 $('#btnSkip').onclick = skip;

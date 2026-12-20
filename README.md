@@ -92,6 +92,14 @@ World → Ride mode → **Workout**, pick a workout. ERG holds the workout watts
 
 Low / Medium / High / **Ultra (PC)**: Ultra adds glow (bloom), soft long shadows, ~8 km view, denser grass and forests. All presets: filmic colours, smooth terrain with rock texture on steep slopes, sky with sun glow.
 
+## Zwift Ride handlebars
+
+Settings → Zwift Click / Zwift Ride → **Connect Zwift Ride handlebars** (wake both hoods first, close Zwift / Companion / ROUVY). Only the left controller connects; it reports both hoods.
+- Shifting: *Left easier · right harder* (like Zwift) or *Each side up/down*; 1–3 gears per press; hold to keep shifting; brake levers and D-pad ▲/▼ can shift too.
+- A = start/pause, Y = camera view (World), Z = skip workout step. In workouts shifting changes intensity ±5%.
+- Zwift Ride V2 (firmware 1.3+) hides its button service until unlocked by Zwift or ROUVY; pair it there once if connecting fails.
+- Protocol as decoded by the open-source BikeControl app (GPL-3.0); untested on real hardware.
+
 ## Files
 
 - `index.html` UI · `app.js` Bluetooth + ride engine · `workout.js` script parser + .zwo import

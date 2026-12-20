@@ -672,8 +672,15 @@
     </div>
 
     <div class="scard">
-      <h2>Zwift Click</h2>
-      <div class="help">Tap the Click chip, then press a Click button to wake it. Workout: +/− = intensity ±5%. Free ride: ±10 W. Close Zwift / Companion first. If buttons do nothing, send a screenshot of this log after pressing + and −.</div>
+      <h2>Zwift Click / Zwift Ride</h2>
+      <div class="help">Click: tap the Click chip, then press a button to wake it. Zwift Ride: wake both hoods (press a button on each, LEDs blink), close Zwift / Companion / ROUVY, then:</div>
+      <div class="row" style="margin:10px 0"><button class="b p" id="btnRide">Connect Zwift Ride handlebars</button></div>
+      <div class="set">Shifting <div class="segc" id="rdLayout" style="min-width:250px"><button data-v="zwift">Left easier · right harder</button><button data-v="split">Each side up/down</button></div></div>
+      <div class="set">Gears per press <div class="segc" id="rdStep" style="min-width:150px"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div></div>
+      <label class="set">Hold to keep shifting <input type="checkbox" id="rd_repeat"></label>
+      <label class="set">Brake levers shift too (left easier, right harder) <input type="checkbox" id="rd_paddles"></label>
+      <label class="set">D-pad ▲/▼ shift <input type="checkbox" id="rd_dpad"></label>
+      <div class="help">Other Ride buttons: <b>A</b> start / pause · <b>Y</b> camera view (World) · <b>Z</b> skip workout step. Workout: shifting = intensity ±5%. If the picker shows two "Zwift Ride" entries, pick the left controller. If buttons do nothing, send a screenshot of this log after pressing them.</div>
       <pre class="log" id="clickLog"></pre>
     </div>
 
